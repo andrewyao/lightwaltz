@@ -1,2 +1,32 @@
 # lightwaltz
 From a series of waltz figures, create a 3D routine that I can watch from any angle.
+
+```sh
+npm install
+npm run dev     # http://localhost:5173
+npm test        # graph, routine and pose checks
+npm run build
+```
+
+## What it does
+
+1. **Figure graph.** `src/data/figures.ts` holds the ISTD International Waltz syllabus, Newcomer to Silver: each figure's steps for man and lady (foot, direction, turn, rise, sway, position) and which figures may follow it. `src/model/graph.ts` validates every edge. It checks that the free foot matches, that the positions are compatible, and that the alignment works on the same wall or around a corner. It also checks that both dancers move their free foot at every step, and that every figure can be reached.
+2. **Routines.** `generateRoutine` in `src/model/routine.ts` is a seeded random walk over the graph that knows where the couple is on the floor. It turns corners, stays near the wall, keeps off the edges, and backtracks out of dead ends. You can also build a routine by hand, figure by figure, from the legal choices.
+3. **Dancers.** `src/motion/choreography.ts` places the feet on the floor. `src/motion/swing.ts` blends the couple’s travel across beats and times the knee bend, rise, sway and shoulder lead. `src/motion/pose.ts` solves the legs, foot roll and ballroom hold. Feet close fully on a closing step. When partners' shoes would overlap, the foot in the air gives way, and the lady's more than the man's. Stick and Human views share this skeleton. The lady wears fitted trousers and a short, sheer overskirt so the knees and shoes stay visible.
+4. **Camera.** Orbit, pan and zoom, plus presets: follow the couple, free, top-down, judge's corner, man's eyes, and lady's eyes (keys 1–6).
+
+Playback has a synthesized oom-pah-pah accompaniment on the same beat clock; the **Music** box turns it off. Controls: Space plays or pauses; ← and → step one step at a time. The **Figure graph** button shows the graph and each figure's chart. Click a highlighted figure to add it.
+
+## Conventions
+
+Angles are in eighths of a turn, counter-clockwise positive, so a reverse turn is positive. Alignment is measured against the LOD: DC = 1, DW = -1, backing LOD = 4.
+
+## Needs review
+
+The `follows` lists and the step charts are drafted from ISTD conventions, not copied from the technique book. Figures flagged with a `note` in `figures.ts` disagree with the chart in a known way:
+
+- **Closed Impetus:** the chart ends backing DC. With 3/8 R from backing LOD, the body model ends facing DC, so it is followed by the Closed Change (RF).
+- **Reverse Corté:** the body turns 1/8 L, where the chart has 3/8 with the body turning less.
+- **Back Lock:** drafted as the LF-starting lock, so it fits after Natural Turn 1–3 and Drag Hesitation.
+
+Natural Turn 1–3, Reverse Turn 1–3 and Reverse Turn 4–6 are separate graph nodes, because many amalgamations use only half a turn. The Closed Changes are split into the RF and LF changes.

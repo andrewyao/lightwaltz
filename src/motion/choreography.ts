@@ -1,0 +1,274 @@
+/**
+ * Turns figures into floor positions. The man's body path is integrated from
+ * the step chart; the lady's body is placed relative to the man by the
+ * couple's position (closed, promenade, ...); each dancer's stepping foot lands
+ * under that dancer's body at the end of the step.
+ */
+import { getFigure } from '../data/figures';
+import type { Direction, Eighths, Figure, FigureId, Foot, Position, Step } from '../model/types';
+import { add, dir, EIGHTH, len, local, scale, sub, type Body, type Vec2 } from './geometry';
+
+/** Half the distance between the feet when they are closed: the shoes touch. */
+export const FOOT_HALF_WIDTH = 0.05;
+/** How far a closing foot may stop short of its partner foot to stay under the body. */
+const CLOSE_DRIFT = 0.05;
+/** Extra drift per eighth of turn beyond the first, for heel turns. */
+const HEEL_TURN_DRIFT = 0.08;
+
+/** Lady's body relative to the man's: metres forward, metres left, facing offset in radians. */
+export interface CoupleTemplate {
+  fwd: number;
+  left: number;
+  facing: number;
+}
+
+export const TEMPLATES: Record<Position, CoupleTemplate> = {
+  closed: { fwd: 0.32, left: -0.21, facing: Math.PI },
+  outside: { fwd: 0.3, left: -0.3, facing: Math.PI },
+  promenade: { fwd: 0.16, left: -0.36, facing: (70 * Math.PI) / 180 },
+  wing: { fwd: 0.24, left: 0.28, facing: (210 * Math.PI) / 180 },
+};
+
+export function ladyBody(man: Body, t: CoupleTemplate): Body {
+  return { pos: local(man, t.fwd, t.left), heading: man.heading + t.facing };
+}
+
+/** Direction of travel relative to the body, in eighths, or null for no travel. */
+export function resolveDirection(d: Direction, foot: Foot): Eighths | null {
+  const s = foot === 'L' ? 1 : -1;
+  if (typeof d === 'number') return d;
+  switch (d) {
+    case 'fwd':
+      return 0;
+    case 'back':
+      return 4;
+    case 'side':
+      return 2 * s;
+    case 'sideFwd':
+      return 1.6 * s;
+    case 'sideBack':
+      return 2.4 * s;
+    case 'diagFwd':
+      return 1 * s;
+    case 'diagBack':
+      return 3 * s;
+    case 'crossBehind':
+      return -3 * s;
+    case 'crossFront':
+      return -1 * s;
+    case 'close':
+      return null;
+  }
+}
+
+/** Sideways offset of a foot from the body centre once it has landed. */
+function footOffset(foot: Foot, d: Direction): number {
+  const side = foot === 'L' ? 1 : -1;
+  // A crossing foot lands just across the centre line.
+  if (d === 'crossBehind' || d === 'crossFront') return -side * 0.03;
+  return side * FOOT_HALF_WIDTH;
+}
+
+export function ladyFootOf(step: Step): Foot {
+  return step.lady.startsWith('LF') ? 'L' : step.lady.startsWith('RF') ? 'R' : step.foot === 'L' ? 'R' : 'L';
+}
+
+/** Fraction of the way from the man to the lady that a couple turns around. */
+const PIVOT = 0.5;
+
+/**
+ * The man's body at the end of a step. The couple turns around a point
+ * between the partners, then the man travels as the chart says.
+ */
+export function advanceMan(body: Body, step: Step, position: Position, extraTurn = 0): Body {
+  const turn = (step.turn + extraTurn) * EIGHTH;
+  const t = TEMPLATES[position];
+  const pivot = local(body, t.fwd * PIVOT, t.left * PIVOT);
+  const c = Math.cos(turn);
+  const s = Math.sin(turn);
+  const rx = body.pos.x - pivot.x;
+  const ry = body.pos.y - pivot.y;
+  let pos = { x: pivot.x + rx * c - ry * s, y: pivot.y + rx * s + ry * c };
+  const travel = resolveDirection(step.dir, step.foot);
+  if (travel !== null && step.weight) {
+    const mid = body.heading + turn / 2;
+    pos = add(pos, scale(dir(mid + travel * EIGHTH), step.length));
+  }
+  return { pos, heading: body.heading + turn };
+}
+
+/** The man's body after each step of a figure, starting from `body`. */
+export function manPath(figure: Figure, body: Body, adjust: Eighths = 0): Body[] {
+  const out: Body[] = [];
+  let b = body;
+  let position = figure.start.position;
+  figure.steps.forEach((s, i) => {
+    b = advanceMan(b, s, position, i === 0 ? adjust : 0);
+    position = s.position;
+    out.push(b);
+  });
+  return out;
+}
+
+export interface DancerStep {
+  foot: Foot;
+  weight: boolean;
+  footFrom: Vec2;
+  footTo: Vec2;
+  /** Facing of the foot once placed. */
+  footHeading: number;
+  bodyFrom: Body;
+  bodyTo: Body;
+  /** Both feet before this step. */
+  before: Feet;
+}
+
+export interface StepEvent {
+  entryIndex: number;
+  stepIndex: number;
+  figureId: FigureId;
+  step: Step;
+  /** Start and end in beats from the start of the routine. */
+  t0: number;
+  t1: number;
+  man: DancerStep;
+  lady: DancerStep;
+  positionFrom: Position;
+  positionTo: Position;
+  riseFrom: number;
+  swayFrom: number;
+  swayTo: number;
+}
+
+export interface Feet {
+  L: Vec2;
+  R: Vec2;
+  headingL: number;
+  headingR: number;
+}
+
+export interface Timeline {
+  events: StepEvent[];
+  beats: number;
+  startMan: Body;
+  startPosition: Position;
+}
+
+export interface TimelineEntry {
+  figureId: FigureId;
+  adjust: Eighths;
+}
+
+function feetUnder(body: Body): Feet {
+  return {
+    L: local(body, 0, FOOT_HALF_WIDTH),
+    R: local(body, 0, -FOOT_HALF_WIDTH),
+    headingL: body.heading,
+    headingR: body.heading,
+  };
+}
+
+const swayValue = (s: Step['sway']): number => (s === 'L' ? 1 : s === 'R' ? -1 : 0);
+
+export function buildTimeline(entries: readonly TimelineEntry[], startMan: Body): Timeline {
+  const events: StepEvent[] = [];
+  let man = startMan;
+  let position: Position = entries.length ? getFigure(entries[0]!.figureId).start.position : 'closed';
+  let lady = ladyBody(man, TEMPLATES[position]);
+  const manFeet = feetUnder(man);
+  const ladyFeet = feetUnder(lady);
+  let t = 0;
+  let rise = 0;
+  let sway = 0;
+
+  entries.forEach((entry, entryIndex) => {
+    const figure = getFigure(entry.figureId);
+    figure.steps.forEach((step, stepIndex) => {
+      const manTo = advanceMan(man, step, position, stepIndex === 0 ? entry.adjust : 0);
+      const ladyTo = ladyBody(manTo, TEMPLATES[step.position]);
+      const ladyStep: Step = { ...step, foot: ladyFootOf(step), weight: !step.lady.includes('without weight') };
+      // Place the supporting foot for a close in the final stance. Otherwise
+      // the last portion of turn leaves the feet spread apart on count 3.
+      const next = figure.steps[stepIndex + 1];
+      const close = next?.dir === 'close' && next.foot !== step.foot && Math.abs(next.turn) <= 1
+        ? advanceMan(manTo, next, step.position)
+        : undefined;
+      const ladyClose = close && next && ladyFootOf(next) !== ladyStep.foot && next.lady.includes('closes')
+        ? ladyBody(close, TEMPLATES[next.position])
+        : undefined;
+      const ev: StepEvent = {
+        entryIndex,
+        stepIndex,
+        figureId: figure.id,
+        step,
+        t0: t,
+        t1: t + step.beats,
+        man: placeFoot(manFeet, step, man, manTo, step.dir === 'close', close),
+        lady: placeFoot(ladyFeet, ladyStep, lady, ladyTo, step.lady.includes('closes'), ladyClose),
+        positionFrom: position,
+        positionTo: step.position,
+        riseFrom: rise,
+        swayFrom: sway,
+        swayTo: swayValue(step.sway),
+      };
+      events.push(ev);
+      t = ev.t1;
+      rise = step.rise[1];
+      sway = ev.swayTo;
+      man = manTo;
+      lady = ladyTo;
+      position = step.position;
+    });
+  });
+  return {
+    events,
+    beats: t,
+    startMan,
+    startPosition: entries.length ? getFigure(entries[0]!.figureId).start.position : 'closed',
+  };
+}
+
+/** Moves the stepping foot in `feet` and returns the step. */
+function placeFoot(feet: Feet, step: Step, from: Body, to: Body, closing: boolean, close?: Body): DancerStep {
+  // A closing foot lands against the supporting foot, even when the body
+  // turned on the step and is no longer centred over it. Allow a little gap
+  // on a turning close, so the body stays over both feet.
+  const under = local(close ?? to, 0, footOffset(step.foot, step.dir));
+  const beside = local({ pos: feet[step.foot === 'L' ? 'R' : 'L'], heading: to.heading }, 0, 2 * footOffset(step.foot, 'close'));
+  const drift = sub(under, beside);
+  const footTo = closing ? add(beside, scale(drift, Math.min(1, (CLOSE_DRIFT + HEEL_TURN_DRIFT * Math.max(0, Math.abs(step.turn) - 1)) / (len(drift) || 1)))) : under;
+  const out: DancerStep = {
+    foot: step.foot,
+    weight: step.weight,
+    footFrom: feet[step.foot],
+    footTo,
+    footHeading: to.heading,
+    bodyFrom: from,
+    bodyTo: to,
+    before: { ...feet },
+  };
+  feet[step.foot] = footTo;
+  // Carry the supporting foot's swivel into the next swing.
+  feet.headingL = feet.headingR = to.heading;
+  return out;
+}
+
+/** Index of the event playing at beat `t` (clamped to the timeline). */
+export function eventAt(timeline: Timeline, t: number): number {
+  const ev = timeline.events;
+  if (!ev.length) return -1;
+  let lo = 0;
+  let hi = ev.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ev[mid]!.t0 <= t) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** Floor positions of every foot placement, for drawing footprints. */
+export function footprints(timeline: Timeline): { man: DancerStep[]; lady: DancerStep[] } {
+  return { man: timeline.events.map((e) => e.man), lady: timeline.events.map((e) => e.lady) };
+}
+
