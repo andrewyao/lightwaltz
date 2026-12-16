@@ -9,6 +9,7 @@ import { frames, type DancerFrame, type FootState } from './swing';
 
 export const JOINTS = [
   'pelvis',
+  'waist',
   'chest',
   'neck',
   'head',
@@ -32,7 +33,8 @@ export type Joint = (typeof JOINTS)[number];
 export type Skeleton = Record<Joint, Vector3>;
 
 export const BONES: readonly [Joint, Joint][] = [
-  ['pelvis', 'chest'],
+  ['pelvis', 'waist'],
+  ['waist', 'chest'],
   ['chest', 'neck'],
   ['neck', 'head'],
   ['head', 'headFront'],
@@ -62,7 +64,7 @@ export interface Proportions {
   shoulderHalf: number;
   upperArm: number;
   forearm: number;
-  /** Upper-body lean back, radians. */
+  /** Upper-body lean back, radians. Negative for forward poise. */
   lean: number;
   /** Constant sideways inclination to the dancer's left, radians. */
   leftTilt: number;
@@ -77,14 +79,14 @@ export const MAN: Proportions = {
   foot: 0.2,
   hipHalf: 0.09,
   torso: 0.44,
-  neck: 0.11,
+  neck: 0.126,
   head: 0.13,
   shoulderHalf: 0.2,
-  upperArm: 0.3,
-  forearm: 0.29,
-  lean: 0.02,
+  upperArm: 0.315,
+  forearm: 0.345,
+  lean: 0.055,
   leftTilt: 0,
-  headTurn: 0.35,
+  headTurn: 0.46,
 };
 
 export const LADY: Proportions = {
@@ -93,17 +95,18 @@ export const LADY: Proportions = {
   ankle: 0.102,
   foot: 0.18,
   hipHalf: 0.085,
-  torso: 0.39,
+  torso: 0.46,
   neck: 0.1,
   head: 0.12,
   shoulderHalf: 0.17,
   upperArm: 0.27,
-  forearm: 0.25,
-  lean: 0.25,
-  leftTilt: 0.08,
-  headTurn: 0.75,
+  forearm: 0.284,
+  lean: 0.49,
+  leftTilt: 0.135,
+  headTurn: 1.01,
 };
 
+export const WAIST_HEIGHT = 0.14;
 export const TOE_HEIGHT = 0.026;
 const UP = new Vector3(0, 1, 0);
 export const toWorld = (p: Vec2, height = 0): Vector3 => new Vector3(p.x, height, -p.y);
@@ -131,6 +134,7 @@ export function twoBone(root: Vector3, target: Vector3, a: number, b: number, po
 
 interface Core {
   pelvis: Vector3;
+  waist: Vector3;
   chest: Vector3;
   neck: Vector3;
   head: Vector3;
@@ -145,7 +149,6 @@ interface Core {
   rAnkle: Vector3;
   lToe: Vector3;
   rToe: Vector3;
-  forward: Vector3;
   left: Vector3;
 }
 
@@ -239,7 +242,7 @@ function stance(f: DancerFrame, p: Proportions): Stance {
   return { pelvis, left: hipLeft, lHip, rHip, L: target(lHip, f.feet.L), R: target(rHip, f.feet.R) };
 }
 
-function core(f: DancerFrame, p: Proportions, st: Stance): Core {
+function core(f: DancerFrame, p: Proportions, st: Stance, leader?: Core): Core {
   const hipLeft = leftOf(f.body.heading);
   const heading = f.body.heading + f.twist;
   const forward = forwardOf(heading);
@@ -258,21 +261,41 @@ function core(f: DancerFrame, p: Proportions, st: Stance): Core {
   const [lKnee, lAnkle, lToe] = legIK(lHip, st.L);
   const [rKnee, rAnkle, rToe] = legIK(rHip, st.R);
 
-  const sway = f.sway * 0.27 + p.leftTilt;
-  const lean = p.lean * (1 + 0.18 * f.rise);
+  const shoulderRoll = f.sway * 0.27;
+  const sway = shoulderRoll + p.leftTilt;
+  const lean = leader ? p.lean * (1 + 0.12 * f.rise) : p.lean;
   const vertical = UP.clone().multiplyScalar(Math.cos(sway)).addScaledVector(left, Math.sin(sway));
-  const spine = vertical.clone().multiplyScalar(Math.cos(lean)).addScaledVector(forward, -Math.sin(lean));
-  const chest = pelvis.clone().addScaledVector(spine, p.torso);
-  const neck = chest.clone().addScaledVector(spine, p.neck);
-  const headUp = spine.clone().addScaledVector(forward, -lean * 0.75).normalize();
+  const incline = (angle: number) => vertical.clone().multiplyScalar(Math.cos(angle)).addScaledVector(forward, -Math.sin(angle));
+  const spine = incline(lean);
+  // Keep the man's waist over his hips. Open the chest above the waist
+  // and carry the neck in the same line through lowering and rise.
+  const waist = pelvis.clone().addScaledVector(vertical, WAIST_HEIGHT);
+  const headUp = incline(leader ? lean + 0.235 : lean);
+  if (leader) {
+    // Keep the follower's waist against the leader at her own height.
+    // The open shape begins above this point, leaving both foot tracks intact.
+    const axis = leader.waist.clone().sub(leader.pelvis).normalize();
+    const contact = leader.pelvis.clone().addScaledVector(axis, (pelvis.y + WAIST_HEIGHT - leader.pelvis.y) / axis.y);
+    const outward = pelvis.clone().sub(leader.pelvis).setY(0).setLength(0.198);
+    waist.copy(contact).add(outward);
+    // Extend diagonally to her left. In promenade the head and chest
+    // turn into the opening together.
+    const closed = 1 - f.promenade;
+    spine.applyAxisAngle(UP, -0.24 * closed);
+    headUp.applyAxisAngle(UP, -0.52 * closed);
+  }
+  const chest = waist.clone().addScaledVector(spine, p.torso - WAIST_HEIGHT);
+  const neck = chest.clone().addScaledVector(headUp, p.neck);
   const head = neck.clone().addScaledVector(headUp, p.head);
   const gaze = p.headTurn - (p === LADY ? 1.38 * f.promenade : 0);
-  const headFront = head.clone().addScaledVector(forwardOf(heading + gaze), 0.12);
-  // Roll shoulders and arms with the spine, keeping the frame square.
-  left.multiplyScalar(Math.cos(sway)).addScaledVector(UP, -Math.sin(sway));
+  const sight = forwardOf(heading + gaze).setY(leader ? 0.24 - 0.18 * f.promenade : 0.12).normalize();
+  const headFront = head.clone().addScaledVector(sight, 0.12);
+  // The frame follows the shared sway. Keep her extra leftward stretch
+  // in the spine and neck so her supporting shoulder stays over his arm.
+  left.multiplyScalar(Math.cos(shoulderRoll)).addScaledVector(UP, -Math.sin(shoulderRoll));
   const lShoulder = chest.clone().addScaledVector(left, p.shoulderHalf);
   const rShoulder = chest.clone().addScaledVector(left, -p.shoulderHalf);
-  return { pelvis, chest, neck, head, headFront, lShoulder, rShoulder, lHip, rHip, lKnee, rKnee, lAnkle, rAnkle, lToe, rToe, forward, left };
+  return { pelvis, waist, chest, neck, head, headFront, lShoulder, rShoulder, lHip, rHip, lKnee, rKnee, lAnkle, rAnkle, lToe, rToe, left };
 }
 
 function arm(shoulder: Vector3, target: Vector3, p: Proportions, pole: Vector3): [Vector3, Vector3] {
@@ -292,7 +315,7 @@ export interface CouplePose {
 const FOOT_CLEARANCE = 0.046 + 0.037 + 0.005;
 const YIELD_SOFTNESS = 0.02;
 /** Shoes closer than this are treated as crossing, and push apart less. */
-const CROSSING = 0.03;
+const CROSSING = 0.06;
 
 function closestOnSegments(p1: Vec2, q1: Vec2, p2: Vec2, q2: Vec2): [Vec2, Vec2] {
   const d1 = sub(q1, p1), d2 = sub(q2, p2), r = sub(p1, p2);
@@ -327,20 +350,21 @@ function separateFeet(man: Stance, lady: Stance) {
     t.toe.x += by.x;
     t.toe.z += by.y;
   };
-  for (let pass = 0; pass < 3; pass++) {
-    for (const mf of [man.L, man.R]) {
-      for (const lf of [lady.L, lady.R]) {
-        const [a, b] = closestOnSegments(...shoe(mf), ...shoe(lf));
-        const apart = sub(b, a);
-        const d = Math.hypot(apart.x, apart.y);
-        const deficit = FOOT_CLEARANCE - d;
-        if (deficit <= -YIELD_SOFTNESS || d < 1e-6) continue;
-        const soft = deficit >= YIELD_SOFTNESS ? deficit : (deficit + YIELD_SOFTNESS) ** 2 / (4 * YIELD_SOFTNESS);
-        const push = (soft * smoothstep(d / CROSSING)) / d;
-        const share = (2 * lf.mobility) / (mf.mobility + 2 * lf.mobility);
-        move(lf, scale(apart, push * share));
-        move(mf, scale(apart, -push * (1 - share)));
-      }
+  for (const mf of [man.L, man.R]) {
+    for (const lf of [lady.L, lady.R]) {
+      const [a, b] = closestOnSegments(...shoe(mf), ...shoe(lf));
+      const apart = sub(b, a);
+      const d = Math.hypot(apart.x, apart.y);
+      const deficit = FOOT_CLEARANCE - d;
+      if (deficit <= -YIELD_SOFTNESS || d < 1e-6) continue;
+      const soft = deficit >= YIELD_SOFTNESS ? deficit : (deficit + YIELD_SOFTNESS) ** 2 / (4 * YIELD_SOFTNESS);
+      // Keep planted shoes anchored. Reapplying this correction amplifies
+      // tiny changes near a crossing into a sudden reversal of the knees.
+      const free = Math.max(mf.mobility, lf.mobility) - PLANTED_MOBILITY;
+      const push = (soft * smoothstep(d / CROSSING) * smoothstep(free / 0.25)) / d;
+      const share = (2 * lf.mobility) / (mf.mobility + 2 * lf.mobility);
+      move(lf, scale(apart, push * share));
+      move(mf, scale(apart, -push * (1 - share)));
     }
   }
 }
@@ -355,34 +379,37 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
   const ladyStance = stance(f.lady, LADY);
   separateFeet(manStance, ladyStance);
   const m = core(f.man, MAN, manStance);
-  const l = core(f.lady, LADY, ladyStance);
+  const l = core(f.lady, LADY, ladyStance, m);
 
-  // Joined hands: man's left and lady's right, out to the man's left.
-  const joined = m.lShoulder
-    .clone()
-    .lerp(l.rShoulder, 0.58)
-    .add(m.left.clone().multiplyScalar(0.34))
-    .add(new Vector3(0, 0.18, 0));
-  // Keep the shared grip inside the partners' reach in open positions.
-  for (const [shoulder, p] of [[l.rShoulder, LADY], [m.lShoulder, MAN]] as const) {
-    const reach = p.upperArm + p.forearm - 0.008;
-    if (joined.distanceTo(shoulder) > reach) joined.sub(shoulder).setLength(reach).add(shoulder);
-  }
-  const [mlElbow, mlHand] = arm(m.lShoulder, joined, MAN, m.lShoulder.clone().add(m.left.clone().multiplyScalar(0.34)).add(new Vector3(0, -0.09, 0)));
-  const [lrElbow, lrHand] = arm(l.rShoulder, joined, LADY, l.rShoulder.clone().sub(l.left.clone().multiplyScalar(0.34)).add(new Vector3(0, -0.09, 0)));
-  // Man's right hand on the lady's left shoulder blade.
-  const blade = l.lShoulder
-    .clone()
-    .sub(l.forward.clone().multiplyScalar(0.099))
-    .add(new Vector3(0, -0.075, 0))
-    .add(l.left.clone().multiplyScalar(-0.015));
-  const [mrElbow, mrHand] = arm(m.rShoulder, blade, MAN, m.rShoulder.clone().sub(m.left.clone().multiplyScalar(0.3)).add(new Vector3(0, -0.1, 0)));
-  // Lady's left hand on the man's right upper arm.
-  const onArm = m.rShoulder.clone().lerp(mrElbow, 0.35).add(new Vector3(0, 0.05, 0));
-  const [llElbow, llHand] = arm(l.lShoulder, onArm, LADY, l.lShoulder.clone().add(l.left.clone().multiplyScalar(0.3)).add(new Vector3(0, 0.05, 0)));
+  // Fixed arm vectors in the leader's chest frame. Project each forearm
+  // perpendicular to its upper arm once, so sway cannot open either elbow.
+  const up = m.chest.clone().sub(m.pelvis).normalize();
+  const front = m.left.clone().cross(up).normalize();
+  const local = (x: number, y: number, z: number) =>
+    m.left.clone().multiplyScalar(x).addScaledVector(up, y).addScaledVector(front, z);
+  // Keep both elbows just under the shoulder line, including during sway.
+  const elbowDrop = 0.04;
+  const frameArm = (shoulder: Vector3, side: 1 | -1, forward: number, lower: Vector3) => {
+    const width = Math.sqrt(MAN.upperArm ** 2 - elbowDrop ** 2 - forward ** 2);
+    const upper = local(side * width, -elbowDrop, forward).normalize();
+    lower.addScaledVector(upper, -upper.dot(lower)).setLength(MAN.forearm);
+    const elbow = shoulder.clone().addScaledVector(upper, MAN.upperArm);
+    return [elbow, elbow.clone().add(lower)] as const;
+  };
+  const [mlElbow, mlHand] = frameArm(m.lShoulder, 1, 0.09, local(-0.06, 0.18, 0.29));
+  const [mrElbow, mrHand] = frameArm(m.rShoulder, -1, 0.24, local(0.24, -0.135, 0.18));
+  // Aim her elbows out and above his sleeves in the moving frame.
+  // On the supporting side, rest her hand on top of his upper arm.
+  // His elbow is farther out than hers, so it travels higher on left
+  // sway. Lift her bend direction with that side of the frame.
+  const joinedPole = l.rShoulder.clone().add(front).addScaledVector(up, 0.1 + 2.1 * m.left.y);
+  const [lrElbow, lrHand] = arm(l.rShoulder, mlHand, LADY, joinedPole);
+  const onArm = m.rShoulder.clone().lerp(mrElbow, 0.425).addScaledVector(up, 0.078);
+  const [llElbow, llHand] = arm(l.lShoulder, onArm, LADY, l.lShoulder.clone().add(local(-0.3, 0.14, -0.08)));
 
   const skeleton = (c: Core, le: Vector3, lh: Vector3, re: Vector3, rh: Vector3): Skeleton => ({
     pelvis: c.pelvis,
+    waist: c.waist,
     chest: c.chest,
     neck: c.neck,
     head: c.head,

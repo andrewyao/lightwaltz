@@ -53,9 +53,9 @@ export class CameraRig {
     switch (mode) {
       case 'follow':
         this.controls.target.copy(c).setY(0.96);
-        // From the man's left, slightly ahead: both partners in profile.
-        const side = subject.heading + Math.PI / 2 - 0.16;
-        this.camera.position.copy(c).add(new THREE.Vector3(Math.cos(side) * 3.22, 1.65, -Math.sin(side) * 3.22));
+        // Show the clasp and the supporting forearm on opposite sides.
+        const side = subject.heading + 0.12;
+        this.camera.position.copy(c).add(new THREE.Vector3(Math.cos(side) * 3.12, 1.32, -Math.sin(side) * 3.12));
         break;
       case 'free':
         this.controls.target.copy(c).setY(1);

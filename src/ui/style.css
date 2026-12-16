@@ -488,3 +488,16 @@ label.check {
   font-size: 16px;
   line-height: 1;
 }
+
+#stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(#100c17ed, #100c1777 86px, transparent 155px),
+    radial-gradient(ellipse at center, transparent 45%, #100a1c52 100%);
+}
+
+#hudStep .facts, #hudFigure small {
+  color: #ded1cc;
+}

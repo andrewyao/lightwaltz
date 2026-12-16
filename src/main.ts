@@ -152,6 +152,7 @@ for (const b of $('viewMode').querySelectorAll<HTMLButtonElement>('button')) {
 $<HTMLInputElement>('showPrints').addEventListener('change', (e) => {
   state.prints = (e.target as HTMLInputElement).checked;
   stage.footprints.visible = state.prints;
+  redraw = true;
 });
 
 let subject: Subject = {
@@ -173,6 +174,7 @@ for (const c of CAMERA_MODES) {
   cameraButtons.set(c.mode, b);
 }
 function setCamera(mode: CameraMode): void {
+  redraw = true;
   rig.setMode(mode, subject);
   for (const [m, b] of cameraButtons) b.classList.toggle('on', m === mode);
 }
@@ -269,6 +271,13 @@ function updateHud(): void {
 
 let lastTime = performance.now();
 let hudTimer = 0;
+let lastBeat = -1;
+let lastTimeline: Timeline | undefined;
+let lastView: View | undefined;
+let redraw = true;
+rig.controls.addEventListener('change', () => { redraw = true; });
+new ResizeObserver(() => { redraw = true; }).observe($('stage'));
+stage.renderer.domElement.addEventListener('webglcontextrestored', () => { redraw = true; });
 
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
@@ -284,6 +293,29 @@ function frame(now: number): void {
   }
   if (document.activeElement !== scrub) scrub.value = String(state.beat);
 
+  // Orbit damping can still move the camera while paused. Reuse the
+  // posed meshes and skip both render passes until something changes.
+  const changed = state.beat !== lastBeat || lastView !== state.view || lastTimeline !== tl;
+  if (changed) {
+    lastBeat = state.beat;
+    lastView = state.view;
+    lastTimeline = tl;
+    updateDancers(tl);
+  }
+  rig.update(subject);
+  if (changed || redraw) {
+    stage.renderer.render(stage.scene, stage.camera);
+    redraw = false;
+  }
+  hudTimer -= dt;
+  if (changed && (hudTimer <= 0 || !state.playing)) {
+    hudTimer = 0.05;
+    updateHud();
+  }
+  requestAnimationFrame(frame);
+}
+
+function updateDancers(tl: Timeline | undefined): void {
   const pose = tl ? poseCouple(tl, Math.min(state.beat, tl.beats - 1e-6)) : undefined;
   const showStick = state.view !== 'human';
   const showHuman = state.view !== 'stick';
@@ -291,10 +323,15 @@ function frame(now: number): void {
   for (const o of [manBody, ladyBody]) o.visible = !!pose && showHuman;
 
   if (pose && tl) {
-    manStick.update(pose.man);
-    ladyStick.update(pose.lady);
-    manBody.update(pose.man);
-    ladyBody.update(pose.lady);
+    if (showStick) {
+      manStick.update(pose.man);
+      ladyStick.update(pose.lady);
+    }
+    if (showHuman) {
+      const past = poseCouple(tl, Math.max(0, state.beat - 0.24)) ?? pose;
+      manBody.update(pose.man, pose.lady, past.man);
+      ladyBody.update(pose.lady, pose.man, past.lady);
+    }
     const { centre, heading } = coupleFrame(pose);
     const look = (head: THREE.Vector3, front: THREE.Vector3) => front.clone().sub(head).setY(0).normalize().multiplyScalar(3).add(head);
     subject = {
@@ -320,15 +357,7 @@ function frame(now: number): void {
       drawFootprints(stage.footprints, tl, from, to);
     }
   }
-  rig.update(subject);
-
-  hudTimer -= dt;
-  if (hudTimer <= 0) {
-    hudTimer = 0.05;
-    updateHud();
-  }
-  stage.renderer.render(stage.scene, stage.camera);
-  requestAnimationFrame(frame);
+  stage.lightAt(subject.centre);
 }
 
 generate();

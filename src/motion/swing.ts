@@ -59,10 +59,15 @@ function travel(tl: Timeline, t: number) {
   const to = TEMPLATES[e.positionTo];
   const v = smoothstep(u);
   const facing = lerp(from.facing, to.facing, v);
-  const offset = local({ pos: { x: 0, y: 0 }, heading }, lerp(from.fwd, to.fwd, v), lerp(from.left, to.left, v));
+  const forward = lerp(from.fwd, to.fwd, v);
+  const left = lerp(from.left, to.left, v);
+  // The hips settle inside the foot tracks in close hold. Keep the
+  // charted foot placements and path unchanged.
+  const bearing = Math.atan2(left, forward);
+  const offset = scale(dir(heading + bearing), 0.252);
   const man = { pos: add(centre, scale(offset, -0.5)), heading };
   const lady = { pos: add(centre, scale(offset, 0.5)), heading: heading + facing };
-  return { man, lady, facing };
+  return { man, lady, facing, bearing };
 }
 
 // A foot closed without weight touches the floor with the toe only, so it
@@ -166,7 +171,7 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
   // The foot arrives ahead of the weight. Sample a little further along
   // the same turn for the ribcage so the frame leads the hips.
   const delay = 0.12 * smoothstep(t / 0.5) * smoothstep((tl.beats - t) / 0.5);
-  const { man, lady, facing } = travel(tl, t - delay);
+  const { man, lady, facing, bearing } = travel(tl, t - delay);
   const ahead = travel(tl, Math.min(tl.beats, t + 0.27));
   // As weight transfers, release the old supporting foot into the
   // following swing. Use one clock for both feet, including syncopations.
@@ -192,12 +197,16 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
     compression = smoothstep((t - start) / (low - start)) * (1 - smoothstep((t - low) / (release - low)));
     contra = (drive.step.foot === 'L' ? 1 : -1) * (drive.step.dir === 'back' ? -1 : 1);
   }
-  const twist = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.32, -0.55, 0.55);
+  const lead = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.32, -0.55, 0.55);
   const sway = lerp(ev.swayFrom, ev.swayTo, smoothstep(u)) * (0.4 + 0.6 * rise);
   const promenade = clamp((Math.PI - facing) / (Math.PI * 110 / 180), 0, 1);
+  // Follow the line between the partners as they change sides. Share
+  // most of the turn through the shoulders to keep a rigid frame within
+  // reach in promenade and wing, while allowing a small shoulder lead.
+  const twist = bearing + 0.34 + 0.36 * lead;
   const shared = { rise, compression, stride, promenade };
   return {
-    man: { ...shared, body: man, feet: feetAt(swingStep.man, phase, man, touched('man')), sway, twist: twist - promenade * 0.62 },
-    lady: { ...shared, body: lady, feet: feetAt(swingStep.lady, phase, lady, touched('lady')), sway: -sway, twist: twist + promenade * 0.92 },
+    man: { ...shared, body: man, feet: feetAt(swingStep.man, phase, man, touched('man')), sway, twist },
+    lady: { ...shared, body: lady, feet: feetAt(swingStep.lady, phase, lady, touched('lady')), sway: -sway, twist: twist + 0.8 * (Math.PI - facing) },
   };
 }

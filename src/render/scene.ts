@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Room } from '../model/routine';
 import type { Timeline } from '../motion/choreography';
 import { toWorld } from '../motion/pose';
+import { ballroom } from './ballroom';
 
 export interface Stage {
   renderer: THREE.WebGLRenderer;
@@ -9,34 +10,7 @@ export interface Stage {
   camera: THREE.PerspectiveCamera;
   footprints: THREE.Group;
   resize: () => void;
-}
-
-function floorTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 1024;
-  const g = c.getContext('2d')!;
-  const plank = 64;
-  for (let y = 0; y < c.height; y += plank) {
-    let x = -((y / plank) % 3) * 120;
-    while (x < c.width) {
-      const w = 260 + ((x * 7 + y * 3) % 140);
-      const tone = 150 + ((x * 13 + y * 17) % 30);
-      g.fillStyle = `rgb(${tone + 30}, ${tone - 10}, ${tone - 60})`;
-      g.fillRect(x, y, w, plank);
-      g.fillStyle = 'rgba(40,20,5,0.35)';
-      g.fillRect(x, y, 2, plank);
-      x += w;
-    }
-    g.fillStyle = 'rgba(40,20,5,0.45)';
-    g.fillRect(0, y, c.width, 2);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(5, 5);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
+  lightAt: (centre: THREE.Vector3) => void;
 }
 
 /** Arrows along each wall pointing in the line of dance. */
@@ -50,7 +24,7 @@ function lodArrows(room: Room): THREE.Group {
   shape.closePath();
   const geo = new THREE.ShapeGeometry(shape);
   geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshBasicMaterial({ color: 0xf3d9a4, transparent: true, opacity: 0.55 });
+  const mat = new THREE.MeshBasicMaterial({ color: 0xf3d9a4, transparent: true, opacity: 0.24 });
   const inset = 0.45;
   const sides: { from: [number, number]; to: [number, number]; angle: number }[] = [
     { from: [-room.width / 2, -room.depth / 2 + inset], to: [room.width / 2, -room.depth / 2 + inset], angle: 0 },
@@ -82,36 +56,34 @@ export function createStage(container: HTMLElement, room: Room): Stage {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x14101a);
-  scene.fog = new THREE.Fog(0x14101a, 28, 60);
+  scene.fog = new THREE.Fog(0x252235, 6, 58);
 
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 200);
 
-  scene.add(new THREE.HemisphereLight(0xfff1dc, 0x918199, 1.65));
-  const key = new THREE.DirectionalLight(0xffe2b8, 2.2);
-  key.position.set(6, 14, 8);
+  scene.add(new THREE.HemisphereLight(0xfff3eb, 0xd2b1b7, 1.52));
+  const key = new THREE.DirectionalLight(0xffead1, 2.05);
+  const lightAt = (centre: THREE.Vector3) => {
+    key.target.position.copy(centre);
+    key.position.set(5, 9, 4).add(centre);
+  };
+  scene.add(key.target);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(1024, 1024);
   const sc = key.shadow.camera;
-  sc.left = -room.width / 2 - 1;
-  sc.right = room.width / 2 + 1;
-  sc.top = room.depth / 2 + 1;
-  sc.bottom = -room.depth / 2 - 1;
+  sc.left = sc.bottom = -2.8;
+  sc.right = sc.top = 2.8;
   sc.near = 1;
-  sc.far = 40;
-  key.shadow.bias = -0.0005;
-  key.shadow.normalBias = 0.02;
+  sc.far = 20;
+  sc.updateProjectionMatrix();
+  key.shadow.bias = -0.00015;
+  key.shadow.normalBias = 0.005;
+  key.shadow.radius = 4;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xb4ceff, 1.55);
-  rim.position.set(-8, 6, -10);
-  scene.add(rim);
-
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(room.width, room.depth),
-    new THREE.MeshStandardMaterial({ map: floorTexture(), roughness: 0.55, metalness: 0.05 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  scene.add(floor);
+  const rim = new THREE.DirectionalLight(0xffd5a6, 1.8);
+  rim.position.set(-5, 3, -8);
+  const fill = new THREE.DirectionalLight(0xb2cbff, 1.15);
+  fill.position.set(-7, 4, 6);
+  scene.add(rim, fill, ballroom(room));
 
   const border = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(room.width, 0.001, room.depth)),
@@ -120,12 +92,6 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   border.position.y = 0.003;
   scene.add(border);
   scene.add(lodArrows(room));
-
-  const surround = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x1d1722, roughness: 1 }));
-  surround.rotation.x = -Math.PI / 2;
-  surround.position.y = -0.01;
-  surround.receiveShadow = true;
-  scene.add(surround);
 
   const footprints = new THREE.Group();
   scene.add(footprints);
@@ -140,7 +106,7 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   new ResizeObserver(resize).observe(container);
   resize();
 
-  return { renderer, scene, camera, footprints, resize };
+  return { renderer, scene, camera, footprints, resize, lightAt };
 }
 
 const printGeo = (() => {
