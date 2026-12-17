@@ -299,6 +299,14 @@ button:disabled {
   backdrop-filter: blur(4px);
 }
 
+#viewMenu {
+  display: contents;
+}
+
+#gearToggle {
+  display: none;
+}
+
 label.check {
   background: rgba(30, 24, 36, 0.85);
   border: 1px solid var(--line);
@@ -530,14 +538,40 @@ label.check {
     font-size: 26px;
   }
 
-  /* Play, step and scrubber share the first row; tempo and speed wrap below. */
-  #transport {
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  /* Settings and panel toggles collapse behind a gear. */
+  #gearToggle {
+    display: block;
+    align-self: flex-end;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    font-size: 20px;
+    line-height: 1;
+  }
+
+  #viewMenu {
+    display: none;
+    flex-direction: column;
     gap: 6px;
   }
 
+  #viewBar.open #viewMenu {
+    display: flex;
+  }
+
+  /* Only play/pause and the progress bar remain. */
   #transport {
     position: relative;
+    flex-wrap: nowrap;
+    padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+  }
+
+  #transport > :not(#play, #scrub) {
+    display: none;
+  }
+
+  #scrub {
+    min-width: 0;
   }
 
   /* Float play/pause over the bottom-left of the stage, clear of the transport rows. */
@@ -550,27 +584,7 @@ label.check {
     height: 56px;
     border-radius: 50%;
     font-size: 20px;
-    background: rgba(232, 194, 122, 0.6);
-    border-color: rgba(232, 194, 122, 0.8);
-    backdrop-filter: blur(4px);
+    opacity: 0.5;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-  }
-
-  #transport .mono {
-    min-width: 0;
-    order: 1;
-  }
-
-  #transport label {
-    order: 1;
-    gap: 4px;
-  }
-
-  #transport .mono {
-    font-size: 11px;
-  }
-
-  #transport input[type='number'] {
-    width: 54px;
   }
 }

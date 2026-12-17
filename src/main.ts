@@ -130,12 +130,24 @@ $('clear').addEventListener('click', () => setRoutine({ start: defaultStart(room
 // ------------------------------------------------------------------ view
 
 const side = $('side');
-$('sideToggle').addEventListener('click', () => side.classList.toggle('open'));
 $('sideClose').addEventListener('click', () => side.classList.remove('open'));
+
+const viewBar = $('viewBar');
+const gearToggle = $('gearToggle');
+function setMenuOpen(open: boolean): void {
+  viewBar.classList.toggle('open', open);
+  gearToggle.setAttribute('aria-expanded', String(open));
+}
+gearToggle.addEventListener('click', () => setMenuOpen(!viewBar.classList.contains('open')));
+$('sideToggle').addEventListener('click', () => {
+  side.classList.toggle('open');
+  setMenuOpen(false);
+});
 
 const graphPanel = $('graphPanel');
 $('graphToggle').addEventListener('click', () => {
   graphPanel.hidden = !graphPanel.hidden;
+  setMenuOpen(false);
 });
 $('graphClose').addEventListener('click', () => {
   graphPanel.hidden = true;
