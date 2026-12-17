@@ -60,30 +60,31 @@ export function handModel(man: boolean, left: boolean) {
 function hairModel(man: boolean) {
   const positions: number[] = [], colors: number[] = [], indices: number[] = [];
   const n = 320;
-  const base = new THREE.Color(man ? 0x281d1b : 0x21161a);
+  const base = new THREE.Color(man ? 0x0f0e10 : 0x21161a);
   for (let row = 0; row <= 36; row++) {
     const t = row / 36;
     for (let j = 0; j < n; j++) {
       const a = j * Math.PI * 2 / n;
       const front = Math.cos(a);
       const temple = Math.exp(-(((front - 0.32) / 0.13) ** 2));
-      const edge = 1.52 - 0.5 * front + 0.24 * temple + 0.32 * Math.max(0, -front)
-        + (man ? .055 : .018) * Math.sin(a * 5) + 0.018 * Math.cos(11 * a);
+      const edge = 1.52 - 0.5 * front + 0.24 * temple + (man ? .1 : .32) * Math.max(0, -front)
+        + (man ? .03 : .018) * Math.sin(a * 5) + 0.018 * Math.cos(11 * a);
       const v = edge * (1 - t);
       const sweep = a + (man ? -0.85 : 0.18) * Math.sin(Math.PI * t);
       const wave = Math.cos(26 * a + 2 * Math.sin(7 * a)) + .23 * Math.cos(93 * a) + .14 * Math.cos(143 * a + 2 * t);
       const part = Math.exp(-(((Math.sin(a) - 0.47) / 0.05) ** 2)) * Math.max(0, front);
-      const quiff = Math.max(0, front) * Math.sin(Math.PI * t) * (1 - part) * (man ? 1 : .58);
+      const quiff = Math.max(0, front) * Math.sin(Math.PI * t) * (1 - part) * (man ? .4 : .58);
       const bulk = Math.min(1, row / 3) * (1 - t) * (0.00105 * wave + 0.009 * quiff + .003 * Math.sin(9*a + 3*t));
-      const radius = Math.sin(v);
+      // His clipped back and sides hug the scalp.
+      const fade = man ? (1 - THREE.MathUtils.smoothstep(t, 0, .38)) * (1 - Math.max(0, front)) : 0;
+      const radius = Math.sin(v) * (1 - .16 * fade);
       const inset = row === 0 ? 0.016 : 0;
       positions.push(
         (0.084 + bulk - inset) * radius * Math.sin(sweep),
         0.006 + (0.121 + bulk + 0.008 * quiff - inset) * Math.cos(v),
         (0.119 + bulk - inset) * radius * Math.cos(sweep) - 0.006 * (1 - front),
       );
-      const fade = man ? (1 - THREE.MathUtils.smoothstep(t, 0, .38)) * (1 - Math.max(0, front)) : 0;
-      const light = 1 + .95 * fade + (.18 * wave - .8 * part) * (1 - t);
+      const light = 1 + (.18 * wave - .8 * part) * (1 - t);
       colors.push(base.r * light, base.g * light, base.b * light);
       if (row) {
         const k = row * n + j, l = row * n + (j + 1) % n;

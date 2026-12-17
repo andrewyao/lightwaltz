@@ -1,6 +1,6 @@
 import { FIGURES, getFigure } from '../data/figures';
 import { ladyFootOf } from '../motion/choreography';
-import { normEighths, type Eighths, type Figure, type FigureId, type Foot, type Level, type Position } from './types';
+import { normEighths, type Eighths, type Figure, type FigureId, type Foot, type Level, type Position, type Step } from './types';
 
 /** How far an alignment may be under- or over-turned to start the next figure. */
 export const ALIGNMENT_TOLERANCE = 1;
@@ -16,9 +16,10 @@ export function edges(figures: readonly Figure[] = FIGURES): Edge[] {
   return figures.flatMap((f) => f.follows.map((to) => ({ from: f.id, to })));
 }
 
-/** Positions from which a figure that starts in `start` can be danced. */
-export function positionCompatible(end: Position, start: Position): boolean {
-  if (start === end) return true;
+/** Whether a figure can be danced from position `end`. */
+export function positionCompatible(end: Position, to: Figure): boolean {
+  const start = to.start.position;
+  if (start === end || to.start.resolvesFrom?.includes(end)) return true;
   // Outside-partner and wing positions resolve into closed on the next step.
   return start === 'closed' && (end === 'outside' || end === 'wing');
 }
@@ -40,7 +41,7 @@ export function matchAlignment(figure: Figure, alignment: Eighths): { start: Eig
 
 /** Whether `to` may be danced straight after `from`, ignoring alignment. */
 export function stateCompatible(from: Figure, to: Figure): boolean {
-  return from.end.freeFoot === to.start.freeFoot && positionCompatible(from.end.position, to.start.position);
+  return from.end.freeFoot === to.start.freeFoot && positionCompatible(from.end.position, to);
 }
 
 /**
@@ -55,7 +56,7 @@ export function alignmentCompatible(from: Figure, to: Figure): boolean {
 }
 
 export interface ValidationProblem {
-  kind: 'unknown-figure' | 'foot' | 'position' | 'alignment' | 'unreachable' | 'dead-end' | 'step-order';
+  kind: 'unknown-figure' | 'foot' | 'position' | 'alignment' | 'unreachable' | 'dead-end' | 'step-order' | 'weight-change';
   message: string;
 }
 
@@ -67,6 +68,7 @@ export function validate(figures: readonly Figure[] = FIGURES): ValidationProble
 
   for (const f of figures) {
     problems.push(...validateStepOrder(f));
+    problems.push(...validateWeightChanges(f.id, f.steps, f.istdWithoutWeight));
     if (f.follows.length === 0) problems.push({ kind: 'dead-end', message: `${f.id} has no follows` });
     for (const toId of f.follows) {
       const to = byId.get(toId);
@@ -80,12 +82,14 @@ export function validate(figures: readonly Figure[] = FIGURES): ValidationProble
           message: `${f.id} -> ${to.id}: ends with ${f.end.freeFoot}F free but ${to.id} starts with ${to.start.freeFoot}F`,
         });
       }
-      if (!positionCompatible(f.end.position, to.start.position)) {
+      if (!positionCompatible(f.end.position, to)) {
         problems.push({
           kind: 'position',
           message: `${f.id} -> ${to.id}: ends in ${f.end.position} but ${to.id} starts in ${to.start.position}`,
         });
       }
+      const join = [f.steps.at(-1)!, to.steps[0]!];
+      problems.push(...validateWeightChanges(`${f.id} -> ${to.id}`, join, f.istdWithoutWeight));
       if (!alignmentCompatible(f, to)) {
         problems.push({ kind: 'alignment', message: `${f.id} -> ${to.id}: no start alignment of ${f.id} ends where ${to.id} can start` });
       }
@@ -129,6 +133,41 @@ function validateStepOrder(f: Figure): ValidationProblem[] {
   });
   if (ladyFree !== other(free)) {
     problems.push({ kind: 'step-order', message: `${f.id}: lady ends with ${ladyFree}F free, man with ${free}F` });
+  }
+  return problems;
+}
+
+interface Move {
+  foot: Foot;
+  weight: boolean;
+}
+
+/** Each dancer's foot movements in order. A hold moves no foot. */
+function moves(steps: readonly Step[]): Record<'man' | 'lady', Move[]> {
+  return {
+    man: steps.filter((s) => !s.manHolds).map((s) => ({ foot: s.foot, weight: s.weight })),
+    lady: steps.map((s) => ({ foot: ladyFootOf(s), weight: !s.lady.includes('without weight') })),
+  };
+}
+
+/**
+ * Every step changes weight, so a step on one foot is followed by the
+ * other foot, within a figure and from one figure to the next. Only a
+ * figure whose ISTD chart has a step without weight may skip it: that foot
+ * then steps again, taking weight.
+ */
+function validateWeightChanges(where: string, steps: readonly Step[], istdWithoutWeight = false): ValidationProblem[] {
+  const problems: ValidationProblem[] = [];
+  for (const [who, list] of Object.entries(moves(steps))) {
+    list.forEach((m, i) => {
+      if (!m.weight && !istdWithoutWeight) {
+        problems.push({ kind: 'weight-change', message: `${where}: the ${who} steps on the ${m.foot}F without weight, which only an ISTD chart may do` });
+      }
+      const prev = list[i - 1];
+      if (prev && prev.foot === m.foot && (prev.weight || !m.weight)) {
+        problems.push({ kind: 'weight-change', message: `${where}: the ${who} moves the ${m.foot}F twice without a change of weight` });
+      }
+    });
   }
   return problems;
 }

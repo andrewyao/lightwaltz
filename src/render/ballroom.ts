@@ -202,26 +202,6 @@ function varnish(geometry: THREE.PlaneGeometry) {
   return mirror;
 }
 
-// Repeat a softly lit strip of curtains around the perimeter of the studio.
-function studioCurtain() {
-  const g = canvas(512, 512);
-  for (let x = 0; x < 512; x++) {
-    const a = x * Math.PI / 256;
-    const fold = 12 * a + .53 * Math.sin(5*a) + .35 * Math.cos(3*a);
-    const value = 164 + 9 * Math.cos(fold) + 4 * Math.sin(2*fold) + 3 * Math.cos(21*a);
-    g.fillStyle = `rgb(${value}, ${value-5}, ${value-3})`;
-    g.fillRect(x, 0, 1, 512);
-  }
-  const shade = g.createLinearGradient(0, 0, 0, 512);
-  shade.addColorStop(0, '#211a3055');
-  shade.addColorStop(.79, '#211a3000');
-  shade.addColorStop(.94, '#211a3011');
-  shade.addColorStop(1, '#211a3066');
-  g.fillStyle = shade;
-  g.fillRect(0, 0, 512, 512);
-  return materialMap(g);
-}
-
 export function ballroom(room: Room) {
   const hall = new THREE.Group();
   const w = room.width + 8, d = room.depth + 8;
@@ -235,10 +215,8 @@ export function ballroom(room: Room) {
   floor.receiveShadow = true;
   hall.add(floor, varnish(geometry));
   const bay = windowBay();
-  const curtain = studioCurtain();
-  const walls = new THREE.Group(), curtains = new THREE.Group();
-  curtains.visible = false;
-  hall.add(walls, curtains);
+  const walls = new THREE.Group();
+  hall.add(walls);
   for (let i = 0; i < 4; i++) {
     const width = i % 2 ? d : w, distance = (i % 2 ? w : d) / 2;
     const map = bay.clone();
@@ -247,17 +225,12 @@ export function ballroom(room: Room) {
     wall.rotation.y = i * Math.PI / 2;
     wall.position.set(-distance*Math.sin(wall.rotation.y), 2.625, -distance*Math.cos(wall.rotation.y));
     walls.add(wall);
-    const cloth = curtain.clone();
-    cloth.repeat.x = map.repeat.x;
-    const backdrop = wall.clone();
-    backdrop.material = new THREE.MeshBasicMaterial({ map: cloth, fog: false });
-    curtains.add(backdrop);
   }
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({color: 0x261c22}));
   ceiling.position.y = 5.25;
   ceiling.rotation.x = Math.PI / 2;
   walls.add(ceiling);
-  return { hall, walls, curtains };
+  return hall;
 }
 
 // A broad shadow under each shoe and a smaller one at the ball of

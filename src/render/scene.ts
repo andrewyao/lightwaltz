@@ -9,7 +9,6 @@ export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   footprints: THREE.Group;
-  setStudio: (enabled: boolean) => void;
   resize: () => void;
   lightAt: (centre: THREE.Vector3) => void;
 }
@@ -84,7 +83,7 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   rim.position.set(-5, 3, -8);
   const fill = new THREE.DirectionalLight(0xb2cbff, 1.15);
   fill.position.set(-7, 4, 6);
-  const { hall, walls, curtains } = ballroom(room);
+  const hall = ballroom(room);
   scene.add(rim, fill, hall);
 
   const border = new THREE.LineSegments(
@@ -93,15 +92,7 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   );
   border.position.y = 0.003;
   scene.add(border);
-  const arrows = lodArrows(room);
-  scene.add(arrows);
-  const background = scene.background;
-  const studio = new THREE.Color(0xa6a0a3);
-  const setStudio = (enabled: boolean) => {
-    curtains.visible = enabled;
-    walls.visible = border.visible = arrows.visible = !enabled;
-    scene.background = enabled ? studio : background;
-  };
+  scene.add(lodArrows(room));
 
   const footprints = new THREE.Group();
   scene.add(footprints);
@@ -119,7 +110,7 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   new ResizeObserver(resize).observe(container);
   resize();
 
-  return { renderer, scene, camera, footprints, resize, lightAt, setStudio };
+  return { renderer, scene, camera, footprints, resize, lightAt };
 }
 
 const printGeo = (() => {

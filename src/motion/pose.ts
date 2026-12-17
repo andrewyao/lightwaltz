@@ -72,6 +72,9 @@ export interface Proportions {
   headTurn: number;
 }
 
+/** The leader's right elbow opens a little past square, so his hand rests on her shoulder blade. */
+export const RIGHT_ELBOW = (100 * Math.PI) / 180;
+
 export const MAN: Proportions = {
   thigh: 0.47,
   shin: 0.45,
@@ -162,7 +165,8 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
   const flat = Math.atan2(drop, p.foot);
   // Convert knee flexion into a reach limit before solving for the
   // ankle. A fixed full extension makes both knees lock on wide turns.
-  const bend = 0.32 - 0.115 * rise + 0.36 * foot.bend;
+  // At the top of the rise the legs are straight.
+  const bend = 0.32 - 0.24 * rise + 0.36 * foot.bend;
   const leg = Math.sqrt(p.thigh ** 2 + p.shin ** 2 + 2 * p.thigh * p.shin * Math.cos(bend));
   // A folding free leg peels the heel. A supporting foot stays flat
   // while its knee absorbs the weight.
@@ -236,7 +240,7 @@ interface Stance {
 function stance(f: DancerFrame, p: Proportions): Stance {
   const hipLeft = leftOf(f.body.heading);
   const leg = p.thigh + p.shin;
-  const extension = 0.946 + 0.047 * f.rise - lowering(f.stride, leg) * f.compression;
+  const extension = 0.946 + 0.06 * f.rise - lowering(f.stride, leg) * f.compression;
   const pelvis = toWorld(f.body.pos, p.ankle + leg * extension + 0.076 * f.rise);
   const lHip = pelvis.clone().addScaledVector(hipLeft, p.hipHalf);
   const rHip = pelvis.clone().addScaledVector(hipLeft, -p.hipHalf);
@@ -377,10 +381,13 @@ export function joinedHands(leader: Pick<Skeleton, 'lHand' | 'lElbow' | 'lShould
   const up = leader.chest.clone().sub(leader.pelvis).normalize();
   const left = leader.lShoulder.clone().sub(leader.rShoulder).normalize();
   const front = left.clone().cross(up).normalize();
-  const rise = left.clone().applyAxisAngle(front, .52);
-  const palm = up.clone().applyAxisAngle(front, .52);
-  const his = leader.lHand.clone().addScaledVector(leader.lElbow.clone().sub(leader.lHand).normalize(), .081);
-  const hers = his.clone().addScaledVector(rise, -.056).addScaledVector(front, .058).addScaledVector(palm, .068);
+  const wrist = leader.lHand.clone().addScaledVector(leader.lElbow.clone().sub(leader.lHand).normalize(), .081);
+  const hers = wrist.addScaledVector(up, .031).addScaledVector(left, -.082).addScaledVector(front, .058);
+  // Palm to palm with crossed hands: his fingers reach outward with the
+  // thumb up, hers rise across his palm and hook over his index finger.
+  const rise = up.clone().applyAxisAngle(front, -.4);
+  const palm = up.clone().applyAxisAngle(front, -.9);
+  const his = hers.clone().addScaledVector(rise, .056).addScaledVector(front, -.058).addScaledVector(palm, -.068);
   return { his, hers, front, rise, palm: palm.addScaledVector(front, .16) };
 }
 
@@ -423,15 +430,17 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
     m.left.clone().multiplyScalar(x).addScaledVector(up, y).addScaledVector(front, z);
   // Keep both elbows just under the shoulder line, including during sway.
   const elbowDrop = 0.04;
-  const frameArm = (shoulder: Vector3, side: 1 | -1, forward: number, lower: Vector3) => {
+  // `angle` is the inside angle of the elbow.
+  const frameArm = (shoulder: Vector3, side: 1 | -1, forward: number, lower: Vector3, angle = Math.PI / 2) => {
     const width = Math.sqrt(MAN.upperArm ** 2 - elbowDrop ** 2 - forward ** 2);
     const upper = local(side * width, -elbowDrop, forward).normalize();
-    lower.addScaledVector(upper, -upper.dot(lower)).setLength(MAN.forearm);
+    lower.addScaledVector(upper, -upper.dot(lower)).normalize();
+    lower.multiplyScalar(Math.sin(angle)).addScaledVector(upper, -Math.cos(angle)).setLength(MAN.forearm);
     const elbow = shoulder.clone().addScaledVector(upper, MAN.upperArm);
     return [elbow, elbow.clone().add(lower)] as const;
   };
   const [mlElbow, mlHand] = frameArm(m.lShoulder, 1, 0.064, local(-0.06, 0.18, 0.29));
-  const [mrElbow, mrHand] = frameArm(m.rShoulder, -1, 0.24, local(0.24, -0.135, 0.18));
+  const [mrElbow, mrHand] = frameArm(m.rShoulder, -1, 0.21, local(0.24, -0.17, 0.18), RIGHT_ELBOW);
   const grip = joinedHands({ ...m, lHand: mlHand, lElbow: mlElbow });
   const lrElbow = joinedElbow(l.rShoulder, grip.hers, mlElbow, front);
   const lrHand = mlHand.clone();

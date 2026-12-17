@@ -33,11 +33,15 @@ function travel(tl: Timeline, t: number) {
   const e = tl.events[i]!;
   const prev = tl.events[i - 1];
   const next = tl.events[i + 1];
-  const dt = e.t1 - e.t0;
-  const u = clamp((t - e.t0) / dt, 0, 1);
+  const dt = actionBeats(e);
+  const raw = clamp((t - e.t0) / dt, 0, 1);
+  // A held step settles into its shape instead of stopping dead.
+  const u = held(e) ? Math.sin((raw * Math.PI) / 2) : raw;
   const nearStart = u < 0.5;
-  const other = nearStart ? prev : next;
-  const otherDt = other ? other.t1 - other.t0 : dt;
+  const beside = nearStart ? prev : next;
+  // Velocities don't carry across a hold, so the hold stays still.
+  const other = held(e) || (beside && held(beside)) ? undefined : beside;
+  const otherDt = other ? actionBeats(other) : dt;
   const radius = Math.min(dt, otherDt) * 0.5;
   const overlap = Math.max(0, radius - dt * Math.min(u, 1 - u));
   const blend = other ? overlap ** 2 / (4 * radius) : 0;
@@ -77,7 +81,7 @@ const TOE_TOUCH = 0.3;
 function feetAt(step: DancerStep, u: number, body: Body, fromTouch: boolean): DancerFrame['feet'] {
   const left = step.foot === 'L';
   const v = smoothstep(u);
-  const touch = lerp(fromTouch ? 1 : 0, step.weight ? 0 : 1, v);
+  const touch = lerp(fromTouch ? 1 : 0, step.hold ? (fromTouch ? 1 : 0) : step.weight ? 0 : 1, v);
   const swing = Math.sin(Math.PI * u);
   // Fold the trailing knee before the foot passes the body. As that
   // leg reaches, the other knee absorbs the weight over a flat foot.
@@ -158,11 +162,15 @@ function riseAt(tl: Timeline, i: number, t: number): number {
   return high.height * smoothstep((t - start) / (high.t - start));
 }
 
+/** A step charted over more than one beat is danced in one beat, then held. */
+const held = (e: StepEvent): boolean => e.t1 - e.t0 > 1;
+const actionBeats = (e: StepEvent): number => Math.min(e.t1 - e.t0, 1);
+
 // Land the long drive near maximum compression, with the hips still
 // between the feet. Allow more of the count to collect on three.
 export function transferBeat(ev: StepEvent): number {
   const fraction = ev.step.count === '1' ? 0.6 : ev.step.count === '2' ? 0.63 : 0.7;
-  return lerp(ev.t0, ev.t1, fraction);
+  return lerp(ev.t0, ev.t0 + actionBeats(ev), fraction);
 }
 
 export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; lady: DancerFrame } {
@@ -179,23 +187,37 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
   const previous = tl.events[i - 1];
   const swingStep = t >= transferBeat(ev) && next ? next : ev;
   const prev = swingStep === ev ? previous : ev;
-  const takeoff = prev ? transferBeat(prev) : swingStep.t0;
+  // The trailing foot stays where it is until a held step is nearly over.
+  const takeoff = prev ? Math.max(transferBeat(prev), held(prev) ? prev.t1 - 0.4 : 0) : swingStep.t0;
   const landing = transferBeat(swingStep);
   const phase = clamp((t - takeoff) / (landing - takeoff), 0, 1);
-  const touched = (who: 'man' | 'lady') => !!prev && !prev[who].weight && prev[who].foot === swingStep[who].foot;
+  // Look past holds to the foot's last real movement.
+  const touched = (who: 'man' | 'lady') => {
+    let k = swingStep === ev ? i - 1 : i;
+    while (k >= 0 && tl.events[k]![who].hold) k--;
+    const last = tl.events[k]?.[who];
+    return !!last && !last.weight && last.foot === swingStep[who].foot;
+  };
   const rise = riseAt(tl, i, t);
   // Let the weight sink through the stride and transfer onto the new
   // supporting leg before rising. Carry the release into the next count.
   const drive = [ev, next, previous, tl.events[i - 2]].find(e => e?.step.count === '1' && e.step.weight);
   let compression = 0;
   let contra = 0;
-  const stride = drive?.step.length ?? 0;
+  let stride = drive?.step.length ?? 0;
   if (drive) {
     const start = Math.max(0, drive.t0 - 0.31);
     const low = drive.t0 + 0.58;
-    const release = drive.t0 + 1.8;
+    // Straighten the knees as the rise starts on 2.
+    const release = drive.t0 + 1.5;
     compression = smoothstep((t - start) / (low - start)) * (1 - smoothstep((t - low) / (release - low)));
     contra = (drive.step.foot === 'L' ? 1 : -1) * (drive.step.dir === 'back' ? -1 : 1);
+  }
+  // Stay down through a held lunge or oversway, and rise out of it at the end.
+  if (held(ev) && ev.step.weight) {
+    compression = Math.max(compression, smoothstep((t - ev.t0) / 0.6) * (1 - smoothstep((t - ev.t1 + 0.45) / 0.45)));
+    // A lunge sits deeper than a passing stride of the same length.
+    stride = Math.max(stride, ev.step.length * 1.2);
   }
   const lead = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.32, -0.55, 0.55);
   const sway = lerp(ev.swayFrom, ev.swayTo, smoothstep(u)) * (0.4 + 0.6 * rise);

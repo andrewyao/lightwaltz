@@ -7,7 +7,7 @@
 export type Eighths = number;
 
 export type Foot = 'L' | 'R';
-export type Level = 'newcomer' | 'bronze' | 'silver';
+export type Level = 'newcomer' | 'bronze' | 'silver' | 'gold' | 'open';
 export type Position = 'closed' | 'promenade' | 'outside' | 'wing';
 
 /**
@@ -43,6 +43,8 @@ export interface Step {
   position: Position;
   /** False when the foot moves without taking weight (drag, hesitation). */
   weight: boolean;
+  /** The man stays still on this step while the lady moves: no foot of his moves. */
+  manHolds: boolean;
   /** Rise level [when the step lands, at the end of the step], 0 = down, 1 = up on toes. */
   rise: [number, number];
   sway: 'L' | 'R' | null;
@@ -67,11 +69,19 @@ export interface Figure {
   start: FigureState & {
     /** Alignments this figure is normally started at. */
     alignments: Eighths[];
+    /** Other positions the first step resolves from, such as a fallaway the first step closes. */
+    resolvesFrom?: Position[];
   };
   end: FigureState;
   /** Total turn of the man's body over the figure. Derived from steps. */
   turn: Eighths;
   follows: FigureId[];
+  /**
+   * The ISTD chart has a step without weight here (a hesitation, drag or
+   * heel turn closing without weight). Only these figures may skip a
+   * change of weight.
+   */
+  istdWithoutWeight?: true;
   note?: string;
 }
 
@@ -98,15 +108,29 @@ export type FigureId =
   | 'progressiveChasseR'
   | 'weaveFromPP'
   | 'closedTelemark'
-  | 'openTelemarkCrossHesitation'
-  | 'openTelemarkWing'
-  | 'openImpetusCrossHesitation'
-  | 'openImpetusWing'
   | 'outsideSpin'
   | 'turningLock'
-  | 'dragHesitation';
+  | 'dragHesitation'
+  | 'leftWhisk'
+  | 'chasseRF'
+  | 'quickOpenReverse'
+  | 'tumbleTurn'
+  | 'throwawayOversway'
+  | 'sideLock'
+  | 'backSideLock'
+  | 'rightLunge'
+  | 'checkedNaturalSlip'
+  | 'tippleChasse'
+  | 'runningSpinTurn'
+  | 'bounceFallaway'
+  | 'standingSpin'
+  | 'sameFootLunge'
+  | 'developeKick'
+  | 'closedWeave'
+  | 'wing'
+  | 'crossChasse';
 
-export const LEVELS: readonly Level[] = ['newcomer', 'bronze', 'silver'];
+export const LEVELS: readonly Level[] = ['newcomer', 'bronze', 'silver', 'gold', 'open'];
 
 /** Normalise an alignment into (-4, 4]. */
 export function normEighths(a: Eighths): Eighths {

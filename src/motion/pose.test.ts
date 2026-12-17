@@ -4,7 +4,7 @@ import { FIGURES } from '../data/figures';
 import { generateRoutine, routineTimeline } from '../model/routine';
 import { LEVELS } from '../model/types';
 import { buildTimeline, eventAt } from './choreography';
-import { joinedHands, JOINTS, LADY, lowering, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from './pose';
+import { joinedHands, JOINTS, LADY, lowering, MAN, poseCouple, RIGHT_ELBOW, TOE_HEIGHT, type Skeleton } from './pose';
 import { frames, transferBeat } from './swing';
 
 const timeline = routineTimeline(generateRoutine({ seed: 3, bars: 48, levels: LEVELS }));
@@ -68,7 +68,7 @@ describe('pose', () => {
     }
   });
 
-  it('carries both right angles rigidly with the leader’s shoulders through turns and sway', () => {
+  it('carries both elbow angles rigidly with the leader’s shoulders through turns and sway', () => {
     const frame = (s: Skeleton) => {
       const x = s.lShoulder.clone().sub(s.rShoulder).normalize();
       const y = s.chest.clone().sub(s.pelvis).normalize();
@@ -85,7 +85,7 @@ describe('pose', () => {
         const elbow = man[`${side}Elbow`];
         const upper = man[`${side}Shoulder`].clone().sub(elbow);
         const lower = man[`${side}Hand`].clone().sub(elbow);
-        expect(upper.angleTo(lower)).toBeCloseTo(Math.PI / 2, 6);
+        expect(upper.angleTo(lower)).toBeCloseTo(side === 'l' ? Math.PI / 2 : RIGHT_ELBOW, 6);
         expect(upper.length()).toBeCloseTo(MAN.upperArm, 6);
         expect(lower.length()).toBeCloseTo(MAN.forearm, 6);
       }
@@ -209,7 +209,7 @@ describe('pose', () => {
         const at = (t: number) => poseCouple(natural, offset + t)![who];
         const low = at(0.54), mid = at(1.5), high = at(2.36);
         expect(high.pelvis.y - low.pelvis.y).toBeGreaterThan(0.21);
-        expect(high.head.y - mid.head.y).toBeGreaterThan(0.055);
+        expect(high.head.y - mid.head.y).toBeGreaterThan(0.04);
         expect(high.head.y - at(2.2).head.y).toBeLessThan(0.01);
         expect(high.head.y - at(2.5).head.y).toBeLessThan(0.015);
         expect(Math.min(high.lAnkle.y, high.rAnkle.y)).toBeGreaterThan(Math.min(low.lAnkle.y, low.rAnkle.y) + 0.06);
@@ -263,7 +263,8 @@ describe('pose', () => {
       for (const side of ['l', 'r'] as const) {
         const angles = Array.from({ length: natural.beats * 100 + 1 }, (_, i) => flexion(poseCouple(natural, i / 100)![who], side));
         angles.forEach((angle, i) => {
-          expect(angle).toBeGreaterThan(0.18);
+          // Straight at the top of the rise, but never locked back.
+          expect(angle).toBeGreaterThan(0.06);
           if (i === 0) return;
           expect(Math.abs(angle - angles[i - 1]!), `${who} ${side} at ${i / 100}`).toBeLessThan(0.06);
           if (i + 1 < angles.length) expect(Math.abs(angles[i + 1]! - 2 * angle + angles[i - 1]!), `${who} ${side} at ${i / 100}`).toBeLessThan(0.03);
@@ -350,5 +351,75 @@ describe('pose', () => {
         }
       }
     }
+  });
+});
+
+describe('held shapes', () => {
+  const lunge = buildTimeline(
+    [
+      { figureId: 'sideLock', adjust: 0 },
+      { figureId: 'rightLunge', adjust: 0 },
+    ],
+    { pos: { x: 0, y: 0 }, heading: 0 },
+  );
+  const step = lunge.events.find((e) => e.figureId === 'rightLunge')!;
+  const at = (beat: number) => poseCouple(lunge, step.t0 + beat)!.man;
+
+  it('reaches the lunge within one beat and holds it still', () => {
+    const early = at(1.1);
+    const late = at(1.5);
+    expect(early.pelvis.distanceTo(late.pelvis)).toBeLessThan(0.01);
+    expect(early.lAnkle.distanceTo(late.lAnkle)).toBeLessThan(0.01);
+    expect(early.rAnkle.distanceTo(late.rAnkle)).toBeLessThan(0.01);
+  });
+
+  it('keeps the hips low and the feet apart through the hold', () => {
+    const held = at(1.5);
+    const standing = poseCouple(natural, 0)!.man;
+    expect(held.pelvis.y).toBeLessThan(standing.pelvis.y - 0.15);
+    expect(held.lAnkle.distanceTo(held.rAnkle)).toBeGreaterThan(0.7);
+  });
+
+  it('poses every figure with finite joints', () => {
+    for (const figure of FIGURES) {
+      const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);
+      for (let t = 0; t <= tl.beats; t += 0.1) {
+        const p = poseCouple(tl, t)!;
+        for (const j of JOINTS) {
+          expect(Number.isFinite(p.man[j].y) && Number.isFinite(p.lady[j].x), figure.id).toBe(true);
+        }
+      }
+    }
+  });
+});
+
+describe('rise and hold', () => {
+  it('straightens the knees at the top of the rise', () => {
+    for (const offset of [0, 3]) {
+      for (const who of ['man', 'lady'] as const) {
+        const top = poseCouple(natural, offset + 2.5)![who];
+        const low = poseCouple(natural, offset + 0.6)![who];
+        for (const side of ['l', 'r'] as const) {
+          expect(flexion(top, side)).toBeLessThan((20 * Math.PI) / 180);
+          expect(flexion(low, side)).toBeGreaterThan(flexion(top, side));
+        }
+      }
+    }
+  });
+
+  it("places the leader's right hand under the follower's left shoulder blade", () => {
+    const offsets = samples.map((t) => {
+      const { man, lady } = poseCouple(timeline, t)!;
+      const up = lady.chest.clone().sub(lady.pelvis).normalize();
+      const left = lady.lShoulder.clone().sub(lady.rShoulder).normalize();
+      const rel = man.rHand.clone().sub(lady.lShoulder);
+      return { spine: -rel.dot(left), down: -rel.dot(up) };
+    });
+    const mean = (k: 'spine' | 'down') => offsets.reduce((s, o) => s + o[k], 0) / offsets.length;
+    // On the blade, well out from her spine.
+    expect(mean('spine')).toBeGreaterThan(0.03);
+    expect(mean('spine')).toBeLessThan(0.06);
+    expect(mean('down')).toBeGreaterThan(0.08);
+    expect(mean('down')).toBeLessThan(0.18);
   });
 });

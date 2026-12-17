@@ -12,16 +12,17 @@
  */
 import type { Count, Direction, Eighths, Figure, FigureId, Foot, Level, Position, Step } from '../model/types';
 
-type Extras = Partial<Pick<Step, 'beats' | 'length' | 'position' | 'weight' | 'rise' | 'sway' | 'footwork'>>;
+type Extras = Partial<Pick<Step, 'beats' | 'length' | 'position' | 'weight' | 'rise' | 'sway' | 'footwork' | 'manHolds'>>;
 type RawStep = [Count, string, string, Direction, Eighths, Extras?];
 
 interface RawFigure {
   id: FigureId;
   name: string;
   level: Level;
-  start: { position?: Position; alignments: Eighths[] };
+  start: { position?: Position; alignments: Eighths[]; resolvesFrom?: Position[] };
   steps: RawStep[];
   follows: FigureId[];
+  istdWithoutWeight?: true;
   note?: string;
 }
 
@@ -52,10 +53,20 @@ function defaultFootwork(count: Count, dir: Direction): string {
   return 'T';
 }
 
+const footOf = (s: RawStep): Foot => s[1][0] as Foot;
+
+/** A hold moves no foot; it is listed under the man's free foot, the next one to move. */
+function heldFoot(raw: RawFigure, i: number): Foot {
+  const next = raw.steps.slice(i + 1).find((s) => !s[5]?.manHolds);
+  if (next) return footOf(next);
+  const lastWeighted = raw.steps.slice(0, i).reverse().find((s) => !s[5]?.manHolds && s[5]?.weight !== false)!;
+  return footOf(lastWeighted) === 'L' ? 'R' : 'L';
+}
+
 function buildFigure(raw: RawFigure): Figure {
   let position: Position = raw.start.position ?? 'closed';
-  const steps: Step[] = raw.steps.map(([count, man, lady, dir, turn, x = {}]) => {
-    const foot = man[0] as Foot;
+  const steps: Step[] = raw.steps.map(([count, man, lady, dir, turn, x = {}], i) => {
+    const foot = x.manHolds ? heldFoot(raw, i) : (man[0] as Foot);
     if (foot !== 'L' && foot !== 'R') throw new Error(`${raw.id}: man's action "${man}" must start with LF or RF`);
     position = x.position ?? position;
     const beats = x.beats ?? (count === '&' ? 0.5 : 1);
@@ -67,7 +78,8 @@ function buildFigure(raw: RawFigure): Figure {
       length: x.length ?? defaultLength(dir, count, beats, turn),
       turn,
       position,
-      weight: x.weight ?? true,
+      weight: !x.manHolds && (x.weight ?? true),
+      manHolds: x.manHolds ?? false,
       rise: x.rise ?? DEFAULT_RISE[count],
       sway: x.sway ?? null,
       footwork: x.footwork ?? defaultFootwork(count, dir),
@@ -85,10 +97,16 @@ function buildFigure(raw: RawFigure): Figure {
     name: raw.name,
     level: raw.level,
     steps,
-    start: { freeFoot: first.foot, position: raw.start.position ?? 'closed', alignments: raw.start.alignments },
+    start: {
+      freeFoot: first.foot,
+      position: raw.start.position ?? 'closed',
+      alignments: raw.start.alignments,
+      ...(raw.start.resolvesFrom ? { resolvesFrom: raw.start.resolvesFrom } : {}),
+    },
     end: { freeFoot, position: last.position },
     turn: steps.reduce((sum, s) => sum + s.turn, 0),
     follows: raw.follows,
+    ...(raw.istdWithoutWeight ? { istdWithoutWeight: true } : {}),
     ...(raw.note ? { note: raw.note } : {}),
   };
 }
@@ -100,6 +118,7 @@ const DC = 1;
 const BACK_DW = 3;
 const BACK_LOD = 4;
 const BACK_DC = 5;
+const CENTRE = 2;
 
 // Figures that start forward on the LF facing DC: reverse-turning figures.
 const REVERSE_ENTRIES: FigureId[] = [
@@ -107,13 +126,11 @@ const REVERSE_ENTRIES: FigureId[] = [
   'reverseTurn13',
   'doubleReverseSpin',
   'closedTelemark',
-  'openTelemarkCrossHesitation',
-  'openTelemarkWing',
   'progressiveChasseR',
   'dragHesitation',
 ];
 // Figures that start forward on the RF facing DW: natural-turning figures.
-const NATURAL_ENTRIES: FigureId[] = ['naturalTurn', 'naturalTurn13', 'naturalSpinTurn'];
+const NATURAL_ENTRIES: FigureId[] = ['naturalTurn', 'naturalTurn13', 'naturalSpinTurn', 'runningSpinTurn'];
 // Figures that start backward on the LF.
 const BACKWARD_LF_ENTRIES: FigureId[] = [
   'closedImpetus',
@@ -121,8 +138,6 @@ const BACKWARD_LF_ENTRIES: FigureId[] = [
   'outsideChange',
   'backWhisk',
   'backLock',
-  'openImpetusCrossHesitation',
-  'openImpetusWing',
   'outsideSpin',
 ];
 
@@ -181,7 +196,7 @@ const RAW: RawFigure[] = [
       ['2', 'LF side', 'RF side', 'side', -2, S('R')],
       ['3', 'RF closes to LF', 'LF closes to RF', 'close', -1, S('R')],
     ],
-    follows: BACKWARD_LF_ENTRIES,
+    follows: [...BACKWARD_LF_ENTRIES, 'tippleChasse'],
     note: 'First half of the Natural Turn, used to enter the backward figures.',
   },
   {
@@ -280,6 +295,7 @@ const RAW: RawFigure[] = [
   },
   {
     id: 'hesitationChange',
+    istdWithoutWeight: true,
     name: 'Hesitation Change',
     level: 'bronze',
     start: { alignments: [BACK_LOD, BACK_DC] },
@@ -300,17 +316,18 @@ const RAW: RawFigure[] = [
       ['2', 'RF back', 'LF fwd', 'back', 1, S('L')],
       ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1, S('L')],
     ],
-    follows: NATURAL_ENTRIES,
+    follows: [...NATURAL_ENTRIES, 'crossChasse'],
   },
   {
     id: 'reverseCorte',
+    istdWithoutWeight: true,
     name: 'Reverse Corté',
     level: 'bronze',
     start: { alignments: [BACK_LOD, BACK_DC] },
     steps: [
       ['1', 'RF back, turning L', 'LF fwd, turning L', 'back', 0, { rise: [0, 0.4] }],
       ['2', 'LF closes to RF without weight (heel turn)', 'RF side', 'close', 1, { weight: false, rise: [0.6, 1], sway: 'R' }],
-      ['3', 'LF held beside RF', 'LF closes to RF', 'close', 0, { weight: false, rise: [1, 0], sway: 'R' }],
+      ['3', 'Hold, LF beside RF', 'LF closes to RF', 'close', 0, { manHolds: true, rise: [1, 0], sway: 'R' }],
     ],
     follows: ['backWhisk', 'hesitationChange', 'outsideChange', 'closedImpetus', 'backLock'],
     note: 'Review: the chart turn is 3/8 L with the body turning less; the body model uses 1/8.',
@@ -325,7 +342,7 @@ const RAW: RawFigure[] = [
       ['2', 'RF diag back', 'LF diag fwd', 'diagBack', 1, S('R')],
       ['3', 'LF crosses behind RF in PP', 'RF crosses behind LF in PP', 'crossBehind', 1, { position: 'promenade', sway: 'R', rise: [1, 0.3] }],
     ],
-    follows: ['chassePP', 'weaveFromPP'],
+    follows: ['chassePP', 'weaveFromPP', 'wing'],
   },
   {
     id: 'basicWeave',
@@ -344,6 +361,7 @@ const RAW: RawFigure[] = [
   },
   {
     id: 'doubleReverseSpin',
+    istdWithoutWeight: true,
     name: 'Double Reverse Spin',
     level: 'bronze',
     start: { alignments: [DC, LOD] },
@@ -351,7 +369,7 @@ const RAW: RawFigure[] = [
       ['1', 'LF fwd', 'RF back', 'fwd', 0],
       ['2', 'RF side', 'LF closes to RF (heel turn)', 'side', 3, { beats: 0.5, sway: 'L' }],
       ['&', 'LF closing towards RF without weight, spinning on RF', 'RF side', 'close', 2, { weight: false, footwork: 'T (spin)', sway: 'L' }],
-      ['3', 'LF closes to RF without weight (toe spin)', 'LF crosses in front of RF', 'close', 1, { weight: false, footwork: 'T', rise: [1, 0] }],
+      ['3', 'Hold, completing the spin on RF', 'LF crosses in front of RF', 'close', 1, { manHolds: true, footwork: 'T', rise: [1, 0] }],
     ],
     follows: ['closedChangeLF', 'whisk'],
   },
@@ -377,7 +395,7 @@ const RAW: RawFigure[] = [
       ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0],
       ['3', 'RF diag back', 'LF diag fwd', 'diagBack', 0, { position: 'closed' }],
     ],
-    follows: ['outsideChange', 'closedImpetus', 'hesitationChange', 'openImpetusCrossHesitation', 'openImpetusWing', 'outsideSpin'],
+    follows: ['outsideChange', 'closedImpetus', 'hesitationChange', 'outsideSpin'],
     note: 'Review: drafted as the LF-starting back lock, to fit after Natural Turn 1–3 and Drag Hesitation.',
   },
   {
@@ -423,66 +441,6 @@ const RAW: RawFigure[] = [
     follows: NATURAL_ENTRIES,
   },
   {
-    id: 'openTelemarkCrossHesitation',
-    name: 'Open Telemark & Cross Hesitation',
-    level: 'silver',
-    start: { alignments: [DC, LOD] },
-    steps: [
-      ['1', 'LF fwd', 'RF back', 'fwd', 0],
-      ['2', 'RF side', 'LF closes to RF (heel turn)', 'side', 3, S('L')],
-      ['3', 'LF side and slightly fwd in PP', 'RF diag fwd in PP', 'sideFwd', 3, { position: 'promenade', sway: 'L' }],
-      ['1', 'RF fwd and across in PP', 'LF fwd and across in PP', 1, 0],
-      ['2', 'LF closes to RF without weight', 'RF fwd, turning L', 'close', 2, { weight: false, position: 'closed', rise: [0.6, 1] }],
-      ['3', 'LF held beside RF', 'LF closes to RF', 'close', 0, { weight: false, rise: [1, 0] }],
-    ],
-    follows: REVERSE_ENTRIES,
-  },
-  {
-    id: 'openTelemarkWing',
-    name: 'Open Telemark and Wing',
-    level: 'silver',
-    start: { alignments: [DC, LOD] },
-    steps: [
-      ['1', 'LF fwd', 'RF back', 'fwd', 0],
-      ['2', 'RF side', 'LF closes to RF (heel turn)', 'side', 3, S('L')],
-      ['3', 'LF side and slightly fwd in PP', 'RF diag fwd in PP', 'sideFwd', 3, { position: 'promenade', sway: 'L' }],
-      ['1', 'RF fwd and across in PP', 'LF fwd and across in PP', 1, 0],
-      ['2', 'LF closes towards RF without weight', 'RF fwd, around partner', 'close', 1, { weight: false, position: 'wing', sway: 'L' }],
-      ['3', 'LF held beside RF, body turning L', 'LF fwd into wing position', 'close', 1, { weight: false, sway: 'L', rise: [1, 0] }],
-    ],
-    follows: REVERSE_ENTRIES,
-  },
-  {
-    id: 'openImpetusCrossHesitation',
-    name: 'Open Impetus and Cross Hesitation',
-    level: 'silver',
-    start: { alignments: [BACK_LOD, BACK_DC] },
-    steps: [
-      ['1', 'LF back, turning R', 'RF fwd, turning R', 'back', 0],
-      ['2', 'RF closes to LF (heel turn)', 'LF side', 'close', -3, { footwork: 'HT (heel turn)', sway: 'R' }],
-      ['3', 'LF diag fwd in PP', 'RF diag fwd in PP', 'diagFwd', 0, { position: 'promenade', sway: 'R' }],
-      ['1', 'RF fwd and across in PP', 'LF fwd and across in PP', 1, 0],
-      ['2', 'LF closes to RF without weight', 'RF fwd, turning L', 'close', 0, { weight: false, position: 'closed', rise: [0.6, 1] }],
-      ['3', 'LF held beside RF', 'LF closes to RF', 'close', 0, { weight: false, rise: [1, 0] }],
-    ],
-    follows: REVERSE_ENTRIES,
-  },
-  {
-    id: 'openImpetusWing',
-    name: 'Open Impetus and Wing',
-    level: 'silver',
-    start: { alignments: [BACK_LOD, BACK_DC] },
-    steps: [
-      ['1', 'LF back, turning R', 'RF fwd, turning R', 'back', 0],
-      ['2', 'RF closes to LF (heel turn)', 'LF side', 'close', -3, { footwork: 'HT (heel turn)', sway: 'R' }],
-      ['3', 'LF diag fwd in PP', 'RF diag fwd in PP', 'diagFwd', 0, { position: 'promenade', sway: 'R' }],
-      ['1', 'RF fwd and across in PP', 'LF fwd and across in PP', 1, 0],
-      ['2', 'LF closes towards RF without weight', 'RF fwd, around partner', 'close', 0, { weight: false, position: 'wing', sway: 'L' }],
-      ['3', 'LF held beside RF, body turning L', 'LF fwd into wing position', 'close', 0, { weight: false, sway: 'L', rise: [1, 0] }],
-    ],
-    follows: REVERSE_ENTRIES,
-  },
-  {
     id: 'outsideSpin',
     name: 'Outside Spin',
     level: 'silver',
@@ -505,10 +463,11 @@ const RAW: RawFigure[] = [
       ['2', 'RF back and slightly side, turning L', 'LF fwd, turning L', 'diagBack', 1, S('R')],
       ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1],
     ],
-    follows: NATURAL_ENTRIES,
+    follows: [...NATURAL_ENTRIES, 'chasseRF'],
   },
   {
     id: 'dragHesitation',
+    istdWithoutWeight: true,
     name: 'Drag Hesitation',
     level: 'silver',
     start: { alignments: [DC, LOD] },
@@ -519,6 +478,253 @@ const RAW: RawFigure[] = [
     ],
     follows: ['backLock', 'outsideChange', 'backWhisk', 'closedImpetus', 'hesitationChange'],
     note: 'Marked (*) in the source syllabus list.',
+  },
+  // -------------------------------------------------------------------- Gold
+  {
+    id: 'leftWhisk',
+    name: 'Left Whisk',
+    level: 'gold',
+    start: { alignments: [CENTRE, DC] },
+    steps: [
+      ['1', 'RF fwd', 'LF back', 'fwd', 0],
+      ['2', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1, S('R')],
+      ['3', 'RF crosses well behind LF, body turning L', 'LF crosses well behind RF', 'crossBehind', 0, { sway: 'R', rise: [1, 0.4] }],
+    ],
+    follows: ['standingSpin'],
+    note: 'Roundalab chart. The man ends with weight on the crossed RF, ready to unwind.',
+  },
+
+  // ---------------------------------------------------- Open (non-syllabus)
+  {
+    id: 'chasseRF',
+    name: 'Chassé (RF)',
+    level: 'open',
+    start: { alignments: [DW, LOD] },
+    steps: [
+      ['1', 'RF fwd', 'LF back', 'fwd', 0],
+      ['2', 'LF side, turning L', 'RF side, turning L', 'side', 1, { beats: 0.5, sway: 'R' }],
+      ['&', 'RF closes to LF', 'LF closes to RF', 'close', 0, S('R')],
+      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1],
+    ],
+    follows: ['quickOpenReverse'],
+    note: 'Review: drafted so that the RF-led Quick Open Reverse can follow the Turning Lock.',
+  },
+  {
+    id: 'quickOpenReverse',
+    name: 'Quick Open Reverse',
+    level: 'open',
+    start: { alignments: [DC, LOD] },
+    steps: [
+      ['1', 'RF fwd in CBMP', 'LF back in CBMP', 'fwd', 0],
+      ['2', 'LF fwd, turning L', 'RF back, turning L', 'fwd', 1, { beats: 0.5 }],
+      ['&', 'RF side and back', 'LF side and fwd', 'sideBack', 2, S('L')],
+      ['3', 'LF back, partner outside', 'RF fwd, outside partner', 'back', 0, { position: 'outside', sway: 'L' }],
+    ],
+    follows: ['tumbleTurn'],
+    note: 'Roundalab chart, timed 1, 2&, 3.',
+  },
+  {
+    id: 'tumbleTurn',
+    name: 'Tumble Turn',
+    level: 'open',
+    start: { alignments: [BACK_LOD, BACK_DC], resolvesFrom: ['promenade'] },
+    steps: [
+      ['1', 'RF back, turning L', 'LF fwd, turning L', 'back', 2, { beats: 0.5 }],
+      ['&', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 0, S('R')],
+      ['2', 'RF fwd outside partner, rising', 'LF back under body', 'fwd', 2, { position: 'outside', sway: 'R' }],
+      ['3', 'LF fwd, lowering with a pivoting action to L', 'RF back, lowering, pivoting L', 'fwd', 2, { position: 'closed', sway: 'L', rise: [1, 0.2] }],
+    ],
+    follows: ['throwawayOversway', 'leftWhisk'],
+    note: 'Roundalab chart, timed 1&, 2, 3. The chart turns 3/4 to 7/8; this draft turns 3/4.',
+  },
+  {
+    id: 'throwawayOversway',
+    name: 'Throwaway Oversway',
+    level: 'open',
+    start: { alignments: [DC, LOD] },
+    steps: [
+      ['1', 'RF back, turning L', 'LF fwd, turning L', 'back', 1],
+      ['2', 'LF side and fwd, relaxing L knee, RF pointing back (oversway)', 'RF side and fwd, LF sliding back to point', 'sideFwd', 0, { beats: 2, rise: NO_RISE, sway: 'R', length: 0.95 }],
+    ],
+    follows: ['sideLock'],
+    note: 'Review: Roundalab charts the oversway as one step; from closed position the man steps back first. That back step is included here.',
+  },
+  {
+    id: 'sideLock',
+    name: 'Side Lock',
+    level: 'open',
+    start: { alignments: [DC, LOD] },
+    steps: [
+      ['1', 'RF fwd', 'LF back, turning L', 'fwd', 0],
+      ['2', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1, { beats: 0.5, sway: 'L' }],
+      ['&', 'RF crosses behind LF', 'LF crosses in front of RF', 'crossBehind', 0, S('L')],
+      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1],
+    ],
+    follows: ['rightLunge'],
+    note: 'Review: the Roundalab Slow Side Lock ends on the crossing step. This draft adds a chassé ending so the RF is free for the Right Lunge.',
+  },
+  {
+    id: 'backSideLock',
+    name: 'Side Lock (backing)',
+    level: 'open',
+    start: { alignments: [BACK_DC, BACK_LOD] },
+    steps: [
+      ['1', 'LF back, partner outside', 'RF fwd, outside partner', 'back', 0, { position: 'outside' }],
+      ['2', 'RF side, turning L', 'LF side, turning L', 'side', 2, { beats: 0.5, position: 'closed', sway: 'R' }],
+      ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0, S('R')],
+      ['3', 'RF side and slightly fwd', 'LF side and slightly back', 'sideFwd', 2],
+    ],
+    follows: ['bounceFallaway'],
+    note: 'Review: drafted for the side lock that follows the Running Spin Turn, which leaves the LF free.',
+  },
+  {
+    id: 'rightLunge',
+    name: 'Right Lunge',
+    level: 'open',
+    start: { alignments: [DW, LOD] },
+    steps: [
+      ['1', 'RF side and slightly fwd, flexing into the lunge', 'LF side and slightly back, flexing into the lunge', 'sideFwd', 0, { beats: 2, rise: NO_RISE, sway: 'L', length: 1.0 }],
+      ['3', 'LF side, recovering', 'RF side, recovering', 'side', 0, { rise: NO_RISE, length: 0.8 }],
+    ],
+    follows: ['checkedNaturalSlip'],
+    note: 'Roundalab charts the lunge; its exit varies. This draft recovers onto the LF.',
+  },
+  {
+    id: 'checkedNaturalSlip',
+    name: 'Natural Check and Slip Pivot',
+    level: 'open',
+    start: { alignments: [DW, LOD] },
+    steps: [
+      ['1', 'RF fwd', 'LF back', 'fwd', 0],
+      ['2', 'LF fwd on toe, turning R, checking', 'RF closes to LF, turning R, checking', 'fwd', -1, { sway: 'L', length: 0.4 }],
+      ['3', 'RF back, slipping and turning L', 'LF fwd, slipping, turning L', 'back', 3, { length: 0.3 }],
+    ],
+    follows: ['progressiveChasseR'],
+    note: 'Roundalab "Checked Natural Slip": closed throughout, ends facing DC.',
+  },
+  {
+    id: 'tippleChasse',
+    name: 'Tipple Chassé to R',
+    level: 'open',
+    start: { alignments: [BACK_LOD, BACK_DC] },
+    steps: [
+      ['1', 'LF back, turning R', 'RF fwd, turning R', 'back', -1],
+      ['2', 'RF side', 'LF side', 'side', -2, { beats: 0.5, sway: 'L' }],
+      ['&', 'LF closes to RF', 'RF closes to LF', 'close', 0, S('L')],
+      ['3', 'RF side and slightly fwd', 'LF side and slightly back', 'sideFwd', -2, { beats: 0.5 }],
+      ['&', 'LF fwd', 'RF back', 'fwd', 0],
+    ],
+    follows: ['runningSpinTurn', 'naturalTurn', 'naturalSpinTurn'],
+    note: 'Review: Roundalab ends on the RF side step. The extra LF fwd on "3&" leaves the RF free for the Running Spin Turn.',
+  },
+  {
+    id: 'runningSpinTurn',
+    name: 'Running Spin Turn',
+    level: 'open',
+    start: { alignments: [DW, LOD] },
+    steps: [
+      ['1', 'RF fwd', 'LF back', 'fwd', 0],
+      ['2', 'LF side', 'RF side', 'side', -2, S('R')],
+      ['3', 'RF closes to LF', 'LF closes to RF', 'close', -1, S('R')],
+      ['1', 'LF back, pivoting R', 'RF fwd, pivoting R', 'back', -4, { length: 0.3, footwork: 'TH (pivot)', rise: [0, 0.2] }],
+      ['2', 'RF fwd, continuing to turn', 'LF back, continuing to turn', 'fwd', -2, { beats: 0.5, length: 0.45 }],
+      ['&', 'LF side', 'RF side', 'side', -1, { length: 0.35 }],
+      ['3', 'RF back, partner outside', 'LF fwd, outside partner', 'back', 0, { position: 'outside', sway: 'L' }],
+    ],
+    follows: ['backSideLock', 'outsideChange', 'backLock'],
+    note: 'Natural Turn 1–3, then the Roundalab Running Spin (1, 2&, 3).',
+  },
+  {
+    id: 'bounceFallaway',
+    name: 'Bounce Fallaway',
+    level: 'open',
+    start: { alignments: [DC, LOD] },
+    steps: [
+      ['1', 'LF fwd, turning L', 'RF back, turning L', 'fwd', 0],
+      ['2', 'RF side, bouncing', 'LF side, bouncing', 'side', 2, { sway: 'R' }],
+      ['3', 'LF crosses behind RF in fallaway', 'RF crosses behind LF in fallaway', 'crossBehind', 1, { position: 'promenade', rise: [1, 0.2] }],
+    ],
+    follows: ['tumbleTurn'],
+    note: 'Review: charted as the Roundalab Reverse Fallaway from closed position, with a bounce on 2.',
+  },
+  {
+    id: 'standingSpin',
+    name: 'Standing Spin',
+    level: 'open',
+    start: { alignments: [DC, LOD] },
+    steps: [
+      ['1', 'LF fwd, small step, spinning L', 'RF fwd around partner', 'fwd', 2, { length: 0.15 }],
+      ['2', 'RF closes to LF, continuing to spin', 'LF fwd around partner', 'close', 2],
+      ['3', 'LF closes to RF, completing the spin', 'RF fwd around partner', 'close', 2, { rise: [1, 0] }],
+    ],
+    follows: ['sameFootLunge'],
+    note: 'Review: the man turns on the spot, changing weight on every count, while the lady runs around him.',
+  },
+  {
+    id: 'sameFootLunge',
+    name: 'Same Foot Lunge',
+    level: 'open',
+    start: { alignments: [DW, LOD] },
+    steps: [
+      ['&', 'Hold', 'LF closes to RF', 'close', 0, { beats: 0.5, manHolds: true, rise: NO_RISE }],
+      ['1', 'RF side and slightly fwd, lunging, looking R', 'RF back under body, lunging, looking L', 'sideFwd', 0, { beats: 2, rise: NO_RISE, sway: 'R', length: 1.1 }],
+      ['&', 'Hold the lunge', 'LF closes to RF', 'close', 0, { beats: 0.5, manHolds: true, rise: NO_RISE }],
+    ],
+    follows: ['developeKick'],
+    note: 'Review: both partners lunge on the RF. The man holds while the lady changes weight first and last, so the couple leaves on opposite feet.',
+  },
+  {
+    id: 'developeKick',
+    name: 'Developé and Kick',
+    level: 'open',
+    start: { alignments: [DW, LOD] },
+    steps: [
+      ['1', 'LF fwd outside partner, checking', 'RF back, LF develops and kicks', 'fwd', 0, { beats: 3, position: 'outside', rise: NO_RISE, length: 0.85 }],
+    ],
+    follows: ['closedWeave'],
+    note: 'Roundalab Developé: the man holds a checked step while the lady draws the free foot up her leg and extends it.',
+  },
+  {
+    id: 'closedWeave',
+    name: 'Closed Weave',
+    level: 'open',
+    start: { alignments: [DW, LOD] },
+    steps: [
+      ['1', 'RF fwd, turning R', 'LF back, turning R', 'fwd', 0],
+      ['2', 'LF side', 'RF side', 'side', -2, S('R')],
+      ['3', 'RF back', 'LF fwd', 'back', -1],
+      ['1', 'LF back', 'RF fwd', 'back', 0],
+      ['2', 'RF back, turning L', 'LF fwd, turning L', 'back', 1, { beats: 2 }],
+    ],
+    follows: ['outsideChange', 'backWhisk', 'closedImpetus', 'hesitationChange'],
+    note: 'Review: the Roundalab Natural Weave danced in closed position, ending on the RF back so that the Outside Change can follow.',
+  },
+  {
+    id: 'wing',
+    name: 'Wing',
+    level: 'open',
+    start: { position: 'promenade', alignments: [DW, LOD, DC] },
+    steps: [
+      ['1', 'RF fwd and across in PP', 'LF fwd and across in PP', 1, 0],
+      ['2', 'Hold, body turning L', 'RF fwd, around partner', 'close', 1, { manHolds: true, position: 'wing', sway: 'L' }],
+      ['3', 'Hold, body turning L', 'LF fwd into wing position', 'close', 1, { manHolds: true, sway: 'L', rise: [1, 0] }],
+    ],
+    follows: REVERSE_ENTRIES,
+    note: 'From the second half of the ISTD Open Telemark and Wing. The man stays on his RF while the lady walks around him, so the LF is free for the next figure.',
+  },
+  {
+    id: 'crossChasse',
+    name: 'Cross Chassé (Fishtail)',
+    level: 'open',
+    start: { alignments: [DW, LOD] },
+    steps: [
+      ['1', 'RF fwd, checking', 'LF back', 'fwd', 0],
+      ['2', 'LF crosses behind RF', 'RF crosses in front of LF', 'crossBehind', 0, { beats: 0.5 }],
+      ['&', 'RF side and slightly fwd', 'LF side and slightly back', 'sideFwd', 0],
+      ['3', 'LF fwd', 'RF back', 'fwd', 0],
+    ],
+    follows: NATURAL_ENTRIES,
+    note: 'Review: drafted from the quickstep Fishtail (鱼尾) in waltz timing.',
   },
 ];
 

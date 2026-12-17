@@ -113,6 +113,8 @@ export function manPath(figure: Figure, body: Body, adjust: Eighths = 0): Body[]
 export interface DancerStep {
   foot: Foot;
   weight: boolean;
+  /** The dancer stands still: the foot stays where it is. */
+  hold: boolean;
   footFrom: Vec2;
   footTo: Vec2;
   /** Facing of the foot once placed. */
@@ -186,7 +188,7 @@ export function buildTimeline(entries: readonly TimelineEntry[], startMan: Body)
     figure.steps.forEach((step, stepIndex) => {
       const manTo = advanceMan(man, step, position, stepIndex === 0 ? entry.adjust : 0);
       const ladyTo = ladyBody(manTo, TEMPLATES[step.position]);
-      const ladyStep: Step = { ...step, foot: ladyFootOf(step), weight: !step.lady.includes('without weight') };
+      const ladyStep: Step = { ...step, foot: ladyFootOf(step), weight: !step.lady.includes('without weight'), manHolds: false };
       // Place the supporting foot for a close in the final stance. Otherwise
       // the last portion of turn leaves the feet spread apart on count 3.
       const next = figure.steps[stepIndex + 1];
@@ -236,10 +238,13 @@ function placeFoot(feet: Feet, step: Step, from: Body, to: Body, closing: boolea
   const under = local(close ?? to, 0, footOffset(step.foot, step.dir));
   const beside = local({ pos: feet[step.foot === 'L' ? 'R' : 'L'], heading: to.heading }, 0, 2 * footOffset(step.foot, 'close'));
   const drift = sub(under, beside);
-  const footTo = closing ? add(beside, scale(drift, Math.min(1, (CLOSE_DRIFT + HEEL_TURN_DRIFT * Math.max(0, Math.abs(step.turn) - 1)) / (len(drift) || 1)))) : under;
+  const footTo = step.manHolds
+    ? feet[step.foot]
+    : closing ? add(beside, scale(drift, Math.min(1, (CLOSE_DRIFT + HEEL_TURN_DRIFT * Math.max(0, Math.abs(step.turn) - 1)) / (len(drift) || 1)))) : under;
   const out: DancerStep = {
     foot: step.foot,
     weight: step.weight,
+    hold: step.manHolds,
     footFrom: feet[step.foot],
     footTo,
     footHeading: to.heading,

@@ -111,16 +111,22 @@ function overshoot(p: Vec2, room: Room): number {
 }
 
 /**
+ * `strict` makes the couple turn every corner it reaches. `lenient` lets a
+ * fixed routine run on past a corner when its next figure cannot turn it.
+ */
+export type CornerRule = 'strict' | 'lenient';
+
+/**
  * Figures that may be danced next, with the alignment adjustment each needs.
  * An empty routine may start with any figure that starts at its alignment.
  */
-export function candidates(routine: Routine, levels: readonly Level[], room: Room = DEFAULT_ROOM): Candidate[] {
+export function candidates(routine: Routine, levels: readonly Level[], room: Room = DEFAULT_ROOM, cornerRule: CornerRule = 'strict'): Candidate[] {
   const state = routineState(routine);
   const pool = state.last ? state.last.follows.map(getFigure).filter((f) => stateCompatible(state.last!, f)) : FIGURES.filter((f) => f.start.position === 'closed');
   const toCorner = distanceToCorner(state.body.pos, state.wall, room);
   const nearCorner = toCorner < CORNER_ZONE;
   // Close to the end of a wall the couple must turn the corner.
-  const mustTurn = toCorner < MUST_TURN;
+  const mustTurn = cornerRule === 'strict' && toCorner < MUST_TURN;
   const out: Candidate[] = [];
   for (const figure of pool) {
     if (!levels.includes(figure.level)) continue;
@@ -146,8 +152,11 @@ export function candidates(routine: Routine, levels: readonly Level[], room: Roo
   return out;
 }
 
-export function appendFigure(routine: Routine, id: FigureId, levels: readonly Level[] = LEVELS, room: Room = DEFAULT_ROOM): Routine {
-  const c = candidates(routine, levels, room).find((x) => x.figure.id === id);
+export function appendFigure(routine: Routine, id: FigureId, levels: readonly Level[] = LEVELS, room: Room = DEFAULT_ROOM, cornerRule: CornerRule = 'strict'): Routine {
+  // Take a corner whenever the figure can, so a lenient routine still travels around the room.
+  const c = candidates(routine, levels, room, cornerRule)
+    .filter((x) => x.figure.id === id)
+    .sort((a, b) => Number(b.corner) - Number(a.corner))[0];
   if (!c) throw new Error(`${id} cannot follow here`);
   return { ...routine, entries: [...routine.entries, { figureId: id, adjust: c.adjust, corner: c.corner }] };
 }

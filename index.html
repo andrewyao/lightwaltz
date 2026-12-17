@@ -20,6 +20,8 @@
                   <option value="newcomer">Newcomer</option>
                   <option value="bronze">Bronze</option>
                   <option value="silver" selected>Silver</option>
+                  <option value="gold">Gold</option>
+                  <option value="open">Open</option>
                 </select>
               </label>
               <label>Bars <input id="bars" type="number" min="4" max="256" value="32" /></label>
@@ -52,15 +54,10 @@
           <button id="sideToggle">Routine</button>
           <button id="gearToggle" aria-label="Settings" aria-expanded="false">⚙</button>
           <div id="viewMenu">
-            <select id="costume" aria-label="Costumes">
-              <option value="competition">Competition</option>
-              <option value="practice">Practice</option>
-            </select>
             <select id="cameraMode" aria-label="Camera preset">
               <option value="orbit">Orbit camera</option>
               <option value="demo">Demonstration</option>
             </select>
-            <label class="check"><input id="studio" type="checkbox" /> Studio</label>
             <label class="check"><input id="showSteps" type="checkbox" checked /> Step labels</label>
             <label class="check"><input id="music" type="checkbox" checked /> Music</label>
             <label class="check"><input id="showPrints" type="checkbox" checked /> Footprints</label>

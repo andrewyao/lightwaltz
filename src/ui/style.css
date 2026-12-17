@@ -11,6 +11,8 @@
   --newcomer: #8fd19e;
   --bronze: #d99a5b;
   --silver: #c3cbd6;
+  --gold: #e3c25a;
+  --open: #c99be0;
   --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
   --sans: ui-sans-serif, -apple-system, 'Segoe UI', system-ui, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, monospace;
@@ -208,6 +210,12 @@ button:disabled {
 }
 .chip.silver {
   background: var(--silver);
+}
+.chip.gold {
+  background: var(--gold);
+}
+.chip.open {
+  background: var(--open);
 }
 
 #stageWrap {

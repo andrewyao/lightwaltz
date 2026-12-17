@@ -5,7 +5,7 @@ import { alignmentName, type FigureId, type Level } from './model/types';
 import type { Timeline } from './motion/choreography';
 import { coupleFrame, poseCouple } from './motion/pose';
 import { CameraRig, type Subject } from './render/camera';
-import { BALL_GOWN, DINNER_SUIT, PRACTICE_DRESS, Humanoid, PRACTICE_SHIRT } from './render/humanoid';
+import { BALL_GOWN, DINNER_SUIT, Humanoid } from './render/humanoid';
 import { createStage, drawFootprints } from './render/scene';
 import { createGraphView } from './ui/graphView';
 import { WaltzBand } from './audio/waltz';
@@ -16,9 +16,8 @@ const room = DEFAULT_ROOM;
 const stage = createStage($('stage'), room);
 const rig = new CameraRig(stage.camera, stage.renderer.domElement);
 
-const competition = [new Humanoid(DINNER_SUIT), new Humanoid(BALL_GOWN)] as const;
-const practice = [new Humanoid(PRACTICE_SHIRT), new Humanoid(PRACTICE_DRESS)] as const;
-let [manBody, ladyBody] = competition;
+const manBody = new Humanoid(DINNER_SUIT);
+const ladyBody = new Humanoid(BALL_GOWN);
 stage.scene.add(manBody, ladyBody);
 
 const state = {
@@ -160,18 +159,6 @@ $<HTMLInputElement>('showPrints').addEventListener('change', (e) => {
   redraw = true;
 });
 
-const costume = $<HTMLSelectElement>('costume');
-costume.addEventListener('change', () => {
-  stage.scene.remove(manBody, ladyBody);
-  [manBody, ladyBody] = costume.value === 'practice' ? practice : competition;
-  stage.scene.add(manBody, ladyBody);
-  lastBeat = -1;
-});
-const studio = $<HTMLInputElement>('studio');
-studio.addEventListener('change', () => {
-  stage.setStudio(studio.checked);
-  redraw = true;
-});
 const labels = $<HTMLInputElement>('showSteps');
 labels.addEventListener('change', () => { $('hud').hidden = !labels.checked; });
 const cameraMode = $<HTMLSelectElement>('cameraMode');

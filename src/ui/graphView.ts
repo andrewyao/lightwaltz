@@ -55,7 +55,7 @@ export function createGraphView(svg: SVGSVGElement, details: HTMLElement, onPick
     el('text', { x: c * COL + 4, y: 14, class: 'colhead' }, svg).textContent = level;
     figs.forEach((f, r) => pos.set(f.id, { x: c * COL, y: TOP + r * ROW }));
   });
-  svg.setAttribute('viewBox', `-4 0 ${COL * 2 + NODE_W + 8} ${TOP + rows * ROW + 4}`);
+  svg.setAttribute('viewBox', `-4 0 ${COL * (LEVELS.length - 1) + NODE_W + 8} ${TOP + rows * ROW + 4}`);
   svg.setAttribute('preserveAspectRatio', 'xMidYMin meet');
 
   const edgeLayer = el('g', {}, svg);

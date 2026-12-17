@@ -16,6 +16,21 @@ describe('figure graph', () => {
     expect(validate(broken).map((p) => p.kind)).toContain('foot');
   });
 
+  it('allows a step without weight only where the ISTD chart has one', () => {
+    const weightChanges = (figures: Figure[]) => validate(figures).filter((p) => p.kind === 'weight-change').map((p) => p.message);
+    expect(weightChanges([...FIGURES])).toEqual([]);
+
+    const wing = getFigure('wing');
+    const close = { ...wing.steps[1]!, manHolds: false, weight: false, foot: 'L' as const, man: 'LF closes towards RF without weight' };
+    const borrowed = FIGURES.map((f) => (f.id === 'wing' ? { ...f, steps: [wing.steps[0]!, close, wing.steps[2]!] } : f));
+    expect(weightChanges(borrowed)).toEqual(['wing: the man steps on the LF without weight, which only an ISTD chart may do']);
+
+    const hesitation = getFigure('hesitationChange');
+    const held = { ...hesitation.steps[2]!, man: 'LF held beside RF' };
+    const pseudo = FIGURES.map((f) => (f.id === 'hesitationChange' ? { ...f, steps: [...hesitation.steps, held] } : f));
+    expect(weightChanges(pseudo)).toContain('hesitationChange: the man moves the LF twice without a change of weight');
+  });
+
   it('catches an edge with an impossible alignment', () => {
     // Facing DC, even allowing for a corner, is too far from backing LOD.
     const cc = { ...getFigure('closedChangeRF'), start: { ...getFigure('closedChangeRF').start, alignments: [1] } };
@@ -25,7 +40,7 @@ describe('figure graph', () => {
   });
 
   it('covers every syllabus figure', () => {
-    expect(FIGURES.length).toBe(29);
+    expect(FIGURES.length).toBe(43);
     for (const level of LEVELS) expect(FIGURES.some((f) => f.level === level)).toBe(true);
   });
 });
@@ -117,5 +132,12 @@ describe('couple', () => {
     expect(tl.events.map((e) => e.man.foot).join('')).toBe('RLRLRL');
     expect(tl.events.map((e) => e.lady.foot).join('')).toBe('LRLRLR');
     expect(tl.beats).toBe(6);
+  });
+});
+
+describe('figure states', () => {
+  it('lets the Tumble Turn close a fallaway but not a plain promenade figure', () => {
+    expect(stateCompatible(getFigure('bounceFallaway'), getFigure('tumbleTurn'))).toBe(true);
+    expect(stateCompatible(getFigure('whisk'), getFigure('naturalTurn'))).toBe(false);
   });
 });
