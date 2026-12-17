@@ -164,7 +164,9 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
   // ankle. A fixed full extension makes both knees lock on wide turns.
   const bend = 0.32 - 0.115 * rise + 0.36 * foot.bend;
   const leg = Math.sqrt(p.thigh ** 2 + p.shin ** 2 + 2 * p.thigh * p.shin * Math.cos(bend));
-  const pitch = flat + rise * 0.46 + foot.pitch * (1 - rise) + foot.bend * 0.13;
+  // A folding free leg peels the heel. A supporting foot stays flat
+  // while its knee absorbs the weight.
+  const pitch = flat + rise * 0.46 + foot.pitch * (1 - rise) + (foot.swing > 0 ? foot.bend * 0.13 : 0);
   const toe = base.clone().addScaledVector(forward, p.foot);
   toe.y = TOE_HEIGHT + foot.lift;
   const ankle = base.clone();

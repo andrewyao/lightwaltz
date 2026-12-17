@@ -80,7 +80,7 @@ function feetAt(step: DancerStep, u: number, body: Body, fromTouch: boolean): Da
   const touch = lerp(fromTouch ? 1 : 0, step.weight ? 0 : 1, v);
   const swing = Math.sin(Math.PI * u);
   // Fold the trailing knee before the foot passes the body. As that
-  // leg reaches, pressure moves through the other knee toward the toe.
+  // leg reaches, the other knee absorbs the weight over a flat foot.
   const fold = smoothstep(u / 0.34) * (1 - smoothstep((u - 0.34) / 0.49));
   const load = smoothstep(u / 0.29) * (1 - smoothstep((u - 0.29) / 0.71));
   const moving = lerp2(step.footFrom, step.footTo, v);

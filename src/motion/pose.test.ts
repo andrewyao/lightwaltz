@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { FIGURES } from '../data/figures';
 import { generateRoutine, routineTimeline } from '../model/routine';
 import { LEVELS } from '../model/types';
-import { buildTimeline } from './choreography';
+import { buildTimeline, eventAt } from './choreography';
 import { JOINTS, LADY, lowering, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from './pose';
-import { transferBeat } from './swing';
+import { frames, transferBeat } from './swing';
 
 const timeline = routineTimeline(generateRoutine({ seed: 3, bars: 48, levels: LEVELS }));
 const natural = buildTimeline([{ figureId: 'naturalTurn', adjust: 0 }], { pos: { x: 0, y: 0 }, heading: 0 });
@@ -281,6 +281,31 @@ describe('pose', () => {
         expect(s.rAnkle.distanceTo(s.rToe)).toBeCloseTo(length, 5);
       }
     }
+  });
+
+  it('keeps the supporting heel down while lowered', () => {
+    const lifts: number[] = [];
+    for (let t = 0; t < timeline.beats; t += 1 / 16) {
+      const i = eventAt(timeline, t);
+      const ev = timeline.events[i]!;
+      const f = frames(timeline, i, (t - ev.t0) / (ev.t1 - ev.t0));
+      const pose = poseCouple(timeline, t)!;
+      for (const [s, p, frame] of [[pose.man, MAN, f.man], [pose.lady, LADY, f.lady]] as const) {
+        if (frame.rise > 0.05) continue;
+        for (const side of ['L', 'R'] as const) {
+          if (frame.feet[side].swing !== 0) continue;
+          const ankle = s[side === 'L' ? 'lAnkle' : 'rAnkle'];
+          const toe = s[side === 'L' ? 'lToe' : 'rToe'];
+          const angle = Math.atan2(ankle.y - toe.y, Math.hypot(ankle.x - toe.x, ankle.z - toe.z));
+          lifts.push(angle - Math.atan2(p.ankle - TOE_HEIGHT, p.foot));
+        }
+      }
+    }
+    lifts.sort((a, b) => a - b);
+    // A trailing heel releases at full stride and a back step lowers
+    // through the toe, so allow brief lifts but not a raised stance.
+    expect(lifts[Math.floor(lifts.length / 2)]!).toBeLessThan(0.005);
+    expect(lifts.filter((x) => x > 0.035).length / lifts.length).toBeLessThan(0.15);
   });
 
   it('turns the shoulders ahead of the hips and carries speed across count two', () => {

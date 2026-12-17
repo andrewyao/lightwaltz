@@ -31,31 +31,38 @@ body {
 
 #app {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
 }
 
 #side {
+  grid-row: 1;
+  grid-column: 1;
+  justify-self: end;
+  min-height: 0;
+  position: relative;
+  z-index: 10;
+  width: 300px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 16px 14px;
   background: var(--panel);
-  border-right: 1px solid var(--line);
-  min-height: 0;
+  border-left: 1px solid var(--line);
+  box-shadow: -4px 0 24px rgba(0, 0, 0, 0.4);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform 0.2s ease, visibility 0.2s;
 }
 
-.brand h1 {
-  font: italic 600 30px/1 var(--serif);
-  color: var(--gold);
-  margin: 0;
-  letter-spacing: 0.01em;
+#side.open {
+  transform: none;
+  visibility: visible;
 }
 
-.brand p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-family: var(--serif);
+#sideClose {
+  align-self: flex-end;
 }
 
 .panel {
@@ -204,11 +211,14 @@ button:disabled {
 #stageWrap {
   position: relative;
   min-width: 0;
+  overflow: clip;
   display: grid;
-  grid-template-rows: 1fr auto;
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 #stage {
+  grid-row: 1;
+  grid-column: 1;
   position: relative;
   min-height: 0;
   overflow: hidden;
@@ -267,47 +277,23 @@ button:disabled {
   font-size: 12px;
 }
 
-#cameraBar,
 #viewBar {
   position: absolute;
+  top: 14px;
   right: 14px;
   display: flex;
   gap: 6px;
   align-items: center;
+  transition: right 0.2s ease;
 }
 
-#cameraBar {
-  top: 14px;
+#stageWrap:has(#side.open) #viewBar {
+  right: 314px;
 }
 
-#viewBar {
-  top: 52px;
-}
-
-#cameraBar button,
 #viewBar button {
   background: rgba(30, 24, 36, 0.85);
   backdrop-filter: blur(4px);
-}
-
-#cameraBar button.on,
-.seg button.on {
-  border-color: var(--gold);
-  color: var(--gold);
-}
-
-.seg {
-  display: flex;
-}
-
-.seg button {
-  border-radius: 0;
-}
-.seg button:first-child {
-  border-radius: 6px 0 0 6px;
-}
-.seg button:last-child {
-  border-radius: 0 6px 6px 0;
 }
 
 label.check {
@@ -500,4 +486,26 @@ label.check {
 
 #hudStep .facts, #hudFigure small {
   color: #ded1cc;
+}
+
+@media (max-width: 700px) {
+  #side,
+  #graphPanel {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    justify-self: stretch;
+    width: auto;
+    border: 0;
+    border-radius: 0;
+  }
+
+  #graphBody {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
+  #details {
+    max-height: 40vh;
+  }
 }

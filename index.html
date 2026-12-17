@@ -3,64 +3,55 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>lightwaltz</title>
+    <title>Light Waltz</title>
     <link rel="stylesheet" href="/src/ui/style.css" />
   </head>
   <body>
     <div id="app">
-      <aside id="side">
-        <header class="brand">
-          <h1>lightwaltz</h1>
-          <p>International Waltz, figure by figure</p>
-        </header>
-
-        <section class="panel">
-          <h2>Generate</h2>
-          <div class="row">
-            <label>Up to
-              <select id="maxLevel">
-                <option value="newcomer">Newcomer</option>
-                <option value="bronze">Bronze</option>
-                <option value="silver" selected>Silver</option>
-              </select>
-            </label>
-            <label>Bars <input id="bars" type="number" min="4" max="256" value="32" /></label>
-          </div>
-          <div class="row">
-            <label class="grow">Seed <input id="seed" type="number" value="1" /></label>
-            <button id="reroll" title="New seed">⟳</button>
-            <button id="generate" class="primary">Generate</button>
-          </div>
-        </section>
-
-        <section class="panel grow-panel">
-          <h2>Routine <span id="routineMeta" class="meta"></span></h2>
-          <ol id="routine"></ol>
-          <div class="row">
-            <select id="nextFigure" class="grow" aria-label="Next figure"></select>
-            <button id="addFigure">Add</button>
-          </div>
-          <div class="row">
-            <button id="undo">Remove last</button>
-            <button id="clear">Start over</button>
-          </div>
-        </section>
-      </aside>
-
       <main id="stageWrap">
         <div id="stage"></div>
+        <aside id="side">
+          <button id="sideClose" aria-label="Close">×</button>
+          <section class="panel">
+            <h2>Generate</h2>
+            <div class="row">
+              <label>Up to
+                <select id="maxLevel">
+                  <option value="newcomer">Newcomer</option>
+                  <option value="bronze">Bronze</option>
+                  <option value="silver" selected>Silver</option>
+                </select>
+              </label>
+              <label>Bars <input id="bars" type="number" min="4" max="256" value="32" /></label>
+            </div>
+            <div class="row">
+              <label class="grow">Seed <input id="seed" type="number" value="1" /></label>
+              <button id="reroll" title="New seed">⟳</button>
+              <button id="generate" class="primary">Generate</button>
+            </div>
+          </section>
+
+          <section class="panel grow-panel">
+            <h2>Routine <span id="routineMeta" class="meta"></span></h2>
+            <ol id="routine"></ol>
+            <div class="row">
+              <select id="nextFigure" class="grow" aria-label="Next figure"></select>
+              <button id="addFigure">Add</button>
+            </div>
+            <div class="row">
+              <button id="undo">Remove last</button>
+              <button id="clear">Start over</button>
+            </div>
+          </section>
+        </aside>
         <div id="hud">
           <div id="hudFigure"></div>
           <div id="hudStep"></div>
         </div>
-        <div id="cameraBar"></div>
         <div id="viewBar">
-          <div class="seg" id="viewMode">
-            <button data-view="stick">Stick</button>
-            <button data-view="human" class="on">Human</button>
-            <button data-view="both">Both</button>
-          </div>
+          <label class="check"><input id="music" type="checkbox" checked /> Music</label>
           <label class="check"><input id="showPrints" type="checkbox" checked /> Footprints</label>
+          <button id="sideToggle">Routine</button>
           <button id="graphToggle">Figure graph</button>
         </div>
         <section id="graphPanel" hidden>
@@ -85,10 +76,10 @@
             <select id="speed">
               <option value="0.25">¼×</option>
               <option value="0.5">½×</option>
+              <option value="0.75">¾×</option>
               <option value="1" selected>1×</option>
             </select>
           </label>
-          <label class="check"><input id="music" type="checkbox" checked /> Music</label>
         </footer>
       </main>
     </div>

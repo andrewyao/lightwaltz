@@ -4,10 +4,9 @@ import { appendFigure, candidates, type Candidate, DEFAULT_ROOM, defaultStart, g
 import { alignmentName, type FigureId, type Level } from './model/types';
 import type { Timeline } from './motion/choreography';
 import { coupleFrame, poseCouple } from './motion/pose';
-import { CAMERA_MODES, CameraRig, type CameraMode, type Subject } from './render/camera';
+import { CameraRig, type Subject } from './render/camera';
 import { PRACTICE_DRESS, Humanoid, PRACTICE_SHIRT } from './render/humanoid';
 import { createStage, drawFootprints } from './render/scene';
-import { StickFigure } from './render/stick';
 import { createGraphView } from './ui/graphView';
 import { WaltzBand } from './audio/waltz';
 
@@ -15,15 +14,11 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 const room = DEFAULT_ROOM;
 const stage = createStage($('stage'), room);
-const rig = new CameraRig(stage.camera, stage.renderer.domElement, room);
+const rig = new CameraRig(stage.camera, stage.renderer.domElement);
 
-const manStick = new StickFigure(0x6fa8ff);
-const ladyStick = new StickFigure(0xff7a8a);
 const manBody = new Humanoid(PRACTICE_SHIRT);
 const ladyBody = new Humanoid(PRACTICE_DRESS);
-stage.scene.add(manStick, ladyStick, manBody, ladyBody);
-
-type View = 'stick' | 'human' | 'both';
+stage.scene.add(manBody, ladyBody);
 
 const state = {
   routine: { start: defaultStart(room), entries: [] } as Routine,
@@ -32,7 +27,6 @@ const state = {
   playing: false,
   tempo: 29,
   speed: 1,
-  view: 'human' as View,
   prints: true,
   printsFor: -2,
   currentEntry: -1,
@@ -135,6 +129,10 @@ $('clear').addEventListener('click', () => setRoutine({ start: defaultStart(room
 
 // ------------------------------------------------------------------ view
 
+const side = $('side');
+$('sideToggle').addEventListener('click', () => side.classList.toggle('open'));
+$('sideClose').addEventListener('click', () => side.classList.remove('open'));
+
 const graphPanel = $('graphPanel');
 $('graphToggle').addEventListener('click', () => {
   graphPanel.hidden = !graphPanel.hidden;
@@ -143,41 +141,13 @@ $('graphClose').addEventListener('click', () => {
   graphPanel.hidden = true;
 });
 
-for (const b of $('viewMode').querySelectorAll<HTMLButtonElement>('button')) {
-  b.addEventListener('click', () => {
-    state.view = b.dataset.view as View;
-    for (const o of $('viewMode').querySelectorAll('button')) o.classList.toggle('on', o === b);
-  });
-}
 $<HTMLInputElement>('showPrints').addEventListener('change', (e) => {
   state.prints = (e.target as HTMLInputElement).checked;
   stage.footprints.visible = state.prints;
   redraw = true;
 });
 
-let subject: Subject = {
-  centre: new THREE.Vector3(),
-  heading: 0,
-  manHead: new THREE.Vector3(0, 1.6, 0),
-  manLook: new THREE.Vector3(1, 1.6, 0),
-  ladyHead: new THREE.Vector3(0, 1.5, 0),
-  ladyLook: new THREE.Vector3(-1, 1.5, 0),
-};
-
-const cameraButtons = new Map<CameraMode, HTMLButtonElement>();
-for (const c of CAMERA_MODES) {
-  const b = document.createElement('button');
-  b.textContent = c.label;
-  b.title = `${c.label} (${c.key})`;
-  b.addEventListener('click', () => setCamera(c.mode));
-  $('cameraBar').appendChild(b);
-  cameraButtons.set(c.mode, b);
-}
-function setCamera(mode: CameraMode): void {
-  redraw = true;
-  rig.setMode(mode, subject);
-  for (const [m, b] of cameraButtons) b.classList.toggle('on', m === mode);
-}
+let subject: Subject = { centre: new THREE.Vector3(), heading: 0 };
 
 // ------------------------------------------------------------------ transport
 
@@ -234,10 +204,6 @@ window.addEventListener('keydown', (e) => {
     playBtn.click();
   } else if (e.key === 'ArrowRight') jumpStep(1);
   else if (e.key === 'ArrowLeft') jumpStep(-1);
-  else {
-    const c = CAMERA_MODES.find((m) => m.key === e.key);
-    if (c) setCamera(c.mode);
-  }
 });
 
 // ------------------------------------------------------------------ frame
@@ -273,7 +239,6 @@ let lastTime = performance.now();
 let hudTimer = 0;
 let lastBeat = -1;
 let lastTimeline: Timeline | undefined;
-let lastView: View | undefined;
 let redraw = true;
 rig.controls.addEventListener('change', () => { redraw = true; });
 new ResizeObserver(() => { redraw = true; }).observe($('stage'));
@@ -295,10 +260,9 @@ function frame(now: number): void {
 
   // Orbit damping can still move the camera while paused. Reuse the
   // posed meshes and skip both render passes until something changes.
-  const changed = state.beat !== lastBeat || lastView !== state.view || lastTimeline !== tl;
+  const changed = state.beat !== lastBeat || lastTimeline !== tl;
   if (changed) {
     lastBeat = state.beat;
-    lastView = state.view;
     lastTimeline = tl;
     updateDancers(tl);
   }
@@ -317,31 +281,13 @@ function frame(now: number): void {
 
 function updateDancers(tl: Timeline | undefined): void {
   const pose = tl ? poseCouple(tl, Math.min(state.beat, tl.beats - 1e-6)) : undefined;
-  const showStick = state.view !== 'human';
-  const showHuman = state.view !== 'stick';
-  for (const o of [manStick, ladyStick]) o.visible = !!pose && showStick;
-  for (const o of [manBody, ladyBody]) o.visible = !!pose && showHuman;
+  for (const o of [manBody, ladyBody]) o.visible = !!pose;
 
   if (pose && tl) {
-    if (showStick) {
-      manStick.update(pose.man);
-      ladyStick.update(pose.lady);
-    }
-    if (showHuman) {
-      const past = poseCouple(tl, Math.max(0, state.beat - 0.24)) ?? pose;
-      manBody.update(pose.man, pose.lady, past.man, state.beat);
-      ladyBody.update(pose.lady, pose.man, past.lady, state.beat);
-    }
-    const { centre, heading } = coupleFrame(pose);
-    const look = (head: THREE.Vector3, front: THREE.Vector3) => front.clone().sub(head).setY(0).normalize().multiplyScalar(3).add(head);
-    subject = {
-      centre,
-      heading,
-      manHead: pose.man.head,
-      manLook: look(pose.man.head, pose.man.headFront),
-      ladyHead: pose.lady.head,
-      ladyLook: look(pose.lady.head, pose.lady.headFront),
-    };
+    const past = poseCouple(tl, Math.max(0, state.beat - 0.24)) ?? pose;
+    manBody.update(pose.man, pose.lady, past.man, state.beat);
+    ladyBody.update(pose.lady, pose.man, past.lady, state.beat);
+    subject = coupleFrame(pose);
 
     if (pose.event.entryIndex !== state.currentEntry) {
       state.currentEntry = pose.event.entryIndex;
@@ -366,8 +312,8 @@ generate();
   const pose = tl ? poseCouple(tl, 0) : undefined;
   if (pose) Object.assign(subject, coupleFrame(pose));
 }
-setCamera('follow');
+rig.reset(subject);
 requestAnimationFrame(frame);
 
 // Exposed for debugging and automated checks.
-Object.assign(window, { lightwaltz: { state, setCamera, setPlaying, band } });
+Object.assign(window, { lightwaltz: { state, setPlaying, band } });
