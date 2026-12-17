@@ -50,15 +50,21 @@ function clasp(source: THREE.BufferGeometry, man: boolean) {
 
 // Bring the relaxed fingers together from their knuckles, retaining
 // each finger's thickness. Tuck the thumb along the index finger.
-function restingHand(source: THREE.BufferGeometry) {
+function restingHand(source: THREE.BufferGeometry, man: boolean) {
   const shape = source.clone();
   const vertices = shape.getAttribute('position');
   for (let i = 0; i < vertices.count; i++) {
     const y = vertices.getY(i), z = vertices.getZ(i);
+    if (!man) {
+      // Lengthen the fingers over the convex shoulder seam.
+      vertices.setX(i, vertices.getX(i) - .023 * THREE.MathUtils.smoothstep(y, .076, .136));
+      vertices.setZ(i, z * (1 - .22 * THREE.MathUtils.smoothstep(y, .065, .13)));
+      continue;
+    }
     const close = THREE.MathUtils.smoothstep(y, .072, .15);
     const thumb = THREE.MathUtils.smoothstep(z, .038, .055) * THREE.MathUtils.smoothstep(y, .025, .095);
     const shift = z < -.032 ? .015 : z < -.01 ? .009 : z < .016 ? .001 : -.011;
-    vertices.setX(i, vertices.getX(i) - .023 * thumb - .008 * THREE.MathUtils.smoothstep(y, .112, .155));
+    vertices.setX(i, vertices.getX(i) - .023 * thumb - .012 * THREE.MathUtils.smoothstep(y, .102, .16));
     vertices.setZ(i, z + close * shift - .024 * thumb);
   }
   shape.computeVertexNormals();
@@ -67,7 +73,7 @@ function restingHand(source: THREE.BufferGeometry) {
 
 export function handModel(man: boolean, left: boolean) {
   const source = man ? hisHand : herHand;
-  const hand = new THREE.Mesh(man === left ? clasp(source, man) : man ? restingHand(source) : source, complexion);
+  const hand = new THREE.Mesh(man === left ? clasp(source, man) : restingHand(source, man), complexion);
   if (!left) hand.scale.x = -1;
   hand.castShadow = true;
   return hand;

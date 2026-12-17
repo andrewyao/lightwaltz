@@ -25,9 +25,17 @@ export interface DancerFrame {
   promenade: number;
 }
 
-// Round off the velocity changes either side of each beat. The integral
-// of a linear velocity blend is quadratic, with the same slope at the
-// join even when a full count is followed by a half count.
+// Blend the velocities on both sides of a step boundary. Integrating
+// smoothstep gives a position correction that vanishes with its first
+// two derivatives at the edge. Overlap the blends on a closing step
+// so travel continues into the next drive as the feet collect.
+function blendAt(a: StepEvent | undefined, b: StepEvent | undefined, distance: number) {
+  if (!a || !b || held(a) || held(b)) return 0;
+  const radius = .9 * Math.min(actionBeats(a), actionBeats(b));
+  const x = Math.max(0, 1 - distance / radius);
+  return radius * x ** 3 * (4 - x) / 16;
+}
+
 function travel(tl: Timeline, t: number) {
   const i = eventAt(tl, t);
   const e = tl.events[i]!;
@@ -37,28 +45,23 @@ function travel(tl: Timeline, t: number) {
   const raw = clamp((t - e.t0) / dt, 0, 1);
   // A held step settles into its shape instead of stopping dead.
   const u = held(e) ? Math.sin((raw * Math.PI) / 2) : raw;
-  const nearStart = u < 0.5;
-  const beside = nearStart ? prev : next;
-  // Velocities don't carry across a hold, so the hold stays still.
-  const other = held(e) || (beside && held(beside)) ? undefined : beside;
-  const otherDt = other ? actionBeats(other) : dt;
-  const radius = Math.min(dt, otherDt) * 0.5;
-  const overlap = Math.max(0, radius - dt * Math.min(u, 1 - u));
-  const blend = other ? overlap ** 2 / (4 * radius) : 0;
-  const curve = (a: number, b: number, c: number) => {
-    const current = (b - a) / dt;
-    const adjacent = (nearStart ? a - c : c - b) / otherDt;
-    return lerp(a, b, u) + blend * (nearStart ? current - adjacent : adjacent - current);
+  const before = blendAt(prev, e, dt * u);
+  const after = blendAt(e, next, dt * (1 - u));
+  const curve = (a: number, b: number, previous: number, following: number) => {
+    const velocity = (b - a) / dt;
+    return lerp(a, b, u)
+      + before * (velocity - (a - previous) / (prev ? actionBeats(prev) : dt))
+      + after * ((following - b) / (next ? actionBeats(next) : dt) - velocity);
   };
   const middle = (m: Body, l: Body) => lerp2(m.pos, l.pos, 0.5);
   const a = middle(e.man.bodyFrom, e.lady.bodyFrom);
   const b = middle(e.man.bodyTo, e.lady.bodyTo);
-  const c = nearStart && prev ? middle(prev.man.bodyFrom, prev.lady.bodyFrom)
-    : !nearStart && next ? middle(next.man.bodyTo, next.lady.bodyTo) : nearStart ? a : b;
-  const centre = { x: curve(a.x, b.x, c.x), y: curve(a.y, b.y, c.y) };
+  const c = prev ? middle(prev.man.bodyFrom, prev.lady.bodyFrom) : a;
+  const d = next ? middle(next.man.bodyTo, next.lady.bodyTo) : b;
+  const centre = { x: curve(a.x, b.x, c.x, d.x), y: curve(a.y, b.y, c.y, d.y) };
   const h0 = e.man.bodyFrom.heading;
   const h1 = e.man.bodyTo.heading;
-  const heading = curve(h0, h1, nearStart ? prev?.man.bodyFrom.heading ?? h0 : next?.man.bodyTo.heading ?? h1);
+  const heading = curve(h0, h1, prev?.man.bodyFrom.heading ?? h0, next?.man.bodyTo.heading ?? h1);
   const from = TEMPLATES[e.positionFrom];
   const to = TEMPLATES[e.positionTo];
   const v = smoothstep(u);
@@ -116,50 +119,118 @@ function feetAt(step: DancerStep, u: number, body: Body, fromTouch: boolean): Da
   return left ? { L: free, R: planted } : { L: planted, R: free };
 }
 
-// Finish the rise as the feet collect on three. A held step or an open
-// finish leaves less room to extend than closing with a weight change.
-function crest(three: StepEvent) {
-  const { rise, weight, position } = three.step;
-  const scale = !weight ? 0.8 : position === 'closed' ? 1 : 0.9;
-  return { t: three.t0 + 0.36 * three.step.beats, height: rise[0] * scale };
+interface SwingPoint {
+  t: number;
+  rise: number;
+  sway: number;
+  drive?: StepEvent;
+  carry?: number;
 }
 
-// Float at the top of three, then lower at the end of the count, so the
-// fall leads into the next one instead of starting as soon as the rise peaks.
-const FLOAT = 0.62;
-function lowering(three: StepEvent, t: number, continues: boolean): number {
-  const high = crest(three);
-  const settle = three.t1 + (continues ? 0.18 : 0);
-  const fall = Math.max(high.t, three.t0 + FLOAT * three.step.beats);
-  return lerp(high.height, three.step.rise[1], smoothstep((t - fall) / (settle - fall)));
+interface Swing {
+  vertical: SwingPoint[];
+  lateral: SwingPoint[];
 }
 
-// Keep a single rise through syncopations on either count. Use the
-// chart's actual bar boundaries, since a pivot can add a half beat.
-function riseAt(tl: Timeline, i: number, t: number): number {
-  let first = i;
-  while (first > 0 && tl.events[first]!.step.count !== '1' && tl.events[first - 1]!.step.count !== '3') first--;
-  const one = tl.events[first]!;
-  if (one.step.count !== '1') return 0; // standalone reverse pivot
+const swings = new WeakMap<Timeline, Swing>();
 
-  // The heels finish settling as the knees absorb weight. A whisk
-  // retains a partial rise into the following promenade step.
-  const previous = tl.events[first - 1];
-  const beat = t - one.t0;
-  if (previous?.step.count === '3' && beat < 0.18) return lowering(previous, t, true);
-  if (beat < 0.58) return one.riseFrom * (1 - smoothstep((beat - 0.18) / 0.4));
-
-  let last = first;
-  while (last + 1 < tl.events.length && tl.events[last]!.step.count !== '3') last++;
-  const three = tl.events[last]!;
-  const high = crest(three);
-  if (high.height === 0) {
-    // A heel pull has only a small rise, then a flat third step.
-    return one.step.rise[1] * smoothstep((beat - 0.58) / 0.5) * (1 - smoothstep(beat - 1.08));
+// One low point and one crest per travelling bar. An extra foot change
+// on an & count doesn't restart the body's swing.
+function swingPoints(tl: Timeline): Swing {
+  const cached = swings.get(tl);
+  if (cached) return cached;
+  const vertical: SwingPoint[] = [], lateral: SwingPoint[] = [];
+  const addPoint = (point: SwingPoint) => {
+    vertical.push(point);
+    lateral.push(point);
+  };
+  addPoint({ t: 0, rise: 0, sway: 0 });
+  for (const [i, e] of tl.events.entries()) {
+    const { count, rise, weight, position } = e.step;
+    if (held(e)) {
+      const shape = { rise: 0, sway: .4 * e.swayTo, drive: e };
+      addPoint({ ...shape, t: e.t0 + .6 });
+      addPoint({ ...shape, t: e.t1 - .45 });
+      addPoint({ t: e.t1, rise: 0, sway: 0 });
+    } else if (count === '1') {
+      addPoint({ t: e.t0 + .58, rise: 0, sway: 0, drive: e });
+    } else if (count === '3') {
+      const scale = !weight ? .8 : position === 'closed' ? 1 : .9;
+      const height = rise[0] * scale;
+      // A chassé can straighten on three, and a tumble turn changes
+      // sides. Retain the sway on two without interrupting the rise.
+      if (height && e.swayFrom && e.swayFrom !== e.swayTo) {
+        lateral.push({ t: e.t0 - .25, rise: 0, sway: .75 * e.swayFrom });
+      }
+      addPoint({ t: e.t0 + .39 * e.step.beats, rise: height, sway: e.swayTo * (.4 + .6 * height), carry: rise[1] });
+    } else if (count === '2' && tl.events[i + 1]?.step.rise[0] === 0) {
+      // Small rise over a heel pull before a flat third count.
+      addPoint({ t: e.t0 + .25, rise: e.riseFrom, sway: .35 * e.swayTo });
+    }
   }
-  if (t >= high.t) return lowering(three, t, tl.events[last + 1]?.step.count === '1');
-  const start = one.t0 + 1.02;
-  return high.height * smoothstep((t - start) / (high.t - start));
+  if (vertical.at(-1)!.t < tl.beats) addPoint({ t: tl.beats, rise: 0, sway: 0 });
+  const swing = { vertical, lateral };
+  swings.set(tl, swing);
+  return swing;
+}
+
+// Sway has momentum through the bottom of the arc. At a reversal,
+// including consecutive bars shaped to the same side, ease to rest.
+function swaySpeed(points: SwingPoint[], i: number) {
+  const a = points[i - 1], b = points[i]!, c = points[i + 1];
+  if (!a || !c || (b.sway - a.sway) * (c.sway - b.sway) <= 0) return 0;
+  return 1.5 * (c.sway - a.sway) / (c.t - a.t);
+}
+
+function interval(points: SwingPoint[], t: number) {
+  let lo = 0, hi = points.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid]!.t <= t) lo = mid;
+    else hi = mid;
+  }
+  const a = points[lo]!, b = points[hi]!;
+  const dt = b.t - a.t;
+  return { a, b, lo, hi, dt, u: clamp((t - a.t) / dt, 0, 1) };
+}
+
+function swayAt(points: SwingPoint[], t: number) {
+  const { a, b, lo, hi, dt, u } = interval(points, t);
+  return lerp(a.sway, b.sway, smoothstep(u)) + dt * u * (1 - u)
+    * ((1 - u) * swaySpeed(points, lo) - u * swaySpeed(points, hi));
+}
+
+function driveShape(e: StepEvent) {
+  const stride = e.step.length * (held(e) ? 1.2 : 1);
+  const contra = (e.step.foot === 'L' ? 1 : -1) * (e.step.dir === 'back' ? -1 : 1);
+  return { stride, contra };
+}
+
+function swingAt(tl: Timeline, t: number) {
+  const { vertical, lateral } = swingPoints(tl);
+  const { a, b, u } = interval(vertical, t);
+  const sway = swayAt(lateral, t);
+  const phase = .5 - .5 * Math.cos(Math.PI * u);
+  const drive = a.drive ?? b.drive;
+  if (!drive) return { rise: lerp(a.rise, b.rise, phase), compression: 0, stride: 0, contra: 0, sway };
+  if (a.drive && b.drive) {
+    // Carry the weight directly into a lunge or held shape.
+    const from = driveShape(a.drive), to = driveShape(b.drive);
+    return {
+      rise: 0, compression: 1, sway,
+      stride: lerp(from.stride, to.stride, phase),
+      contra: lerp(from.contra, to.contra, phase),
+    };
+  }
+
+  // The knees release first on the upswing. The heels settle first on
+  // the way down, retaining a little height after a whisk.
+  const lift = a.drive ? phase + .42 * phase * (1 - phase)
+    : 1 - phase + (a.carry ?? 0) * phase * (1 - phase);
+  const height = a.drive ? b.rise : a.rise;
+  const rise = height * Math.max(0, 1.12 * lift - .12) ** 2;
+  const compression = (1 - lift) * (1 - .48 * height * lift);
+  return { rise, compression, sway, ...driveShape(drive) };
 }
 
 /** A step charted over more than one beat is danced in one beat, then held. */
@@ -178,7 +249,7 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
   const t = lerp(ev.t0, ev.t1, u);
   // The foot arrives ahead of the weight. Sample a little further along
   // the same turn for the ribcage so the frame leads the hips.
-  const delay = 0.12 * smoothstep(t / 0.5) * smoothstep((tl.beats - t) / 0.5);
+  const delay = .14 * (1 - Math.max(0, 1 - t / .55) ** 3) * smoothstep((tl.beats - t) / 0.5);
   const { man, lady, facing, bearing } = travel(tl, t - delay);
   const ahead = travel(tl, Math.min(tl.beats, t + 0.27));
   // As weight transfers, release the old supporting foot into the
@@ -198,29 +269,8 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
     const last = tl.events[k]?.[who];
     return !!last && !last.weight && last.foot === swingStep[who].foot;
   };
-  const rise = riseAt(tl, i, t);
-  // Let the weight sink through the stride and transfer onto the new
-  // supporting leg before rising. Carry the release into the next count.
-  const drive = [ev, next, previous, tl.events[i - 2]].find(e => e?.step.count === '1' && e.step.weight);
-  let compression = 0;
-  let contra = 0;
-  let stride = drive?.step.length ?? 0;
-  if (drive) {
-    const start = Math.max(0, drive.t0 - 0.31);
-    const low = drive.t0 + 0.58;
-    // Straighten the knees as the rise starts on 2.
-    const release = drive.t0 + 1.5;
-    compression = smoothstep((t - start) / (low - start)) * (1 - smoothstep((t - low) / (release - low)));
-    contra = (drive.step.foot === 'L' ? 1 : -1) * (drive.step.dir === 'back' ? -1 : 1);
-  }
-  // Stay down through a held lunge or oversway, and rise out of it at the end.
-  if (held(ev) && ev.step.weight) {
-    compression = Math.max(compression, smoothstep((t - ev.t0) / 0.6) * (1 - smoothstep((t - ev.t1 + 0.45) / 0.45)));
-    // A lunge sits deeper than a passing stride of the same length.
-    stride = Math.max(stride, ev.step.length * 1.2);
-  }
+  const { rise, compression, stride, sway, contra } = swingAt(tl, t);
   const lead = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.32, -0.55, 0.55);
-  const sway = lerp(ev.swayFrom, ev.swayTo, smoothstep(u)) * (0.4 + 0.6 * rise);
   const promenade = clamp((Math.PI - facing) / (Math.PI * 110 / 180), 0, 1);
   // Follow the line between the partners as they change sides. Share
   // most of the turn through the shoulders to keep a rigid frame within

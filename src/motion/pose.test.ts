@@ -1,10 +1,10 @@
-import { Vector3 } from 'three';
+import { Line3, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FIGURES } from '../data/figures';
 import { generateRoutine, routineTimeline } from '../model/routine';
 import { LEVELS } from '../model/types';
 import { buildTimeline, eventAt } from './choreography';
-import { joinedHands, JOINTS, LADY, lowering, MAN, poseCouple, LEFT_ELBOW, RIGHT_ELBOW, TOE_HEIGHT, type Skeleton } from './pose';
+import { JOINTS, LADY, lowering, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from './pose';
 import { frames, transferBeat } from './swing';
 
 const timeline = routineTimeline(generateRoutine({ seed: 3, bars: 48, levels: LEVELS }));
@@ -68,28 +68,22 @@ describe('pose', () => {
     }
   });
 
-  it('carries both elbow angles rigidly with the leader’s shoulders through turns and sway', () => {
-    const frame = (s: Skeleton) => {
-      const x = s.lShoulder.clone().sub(s.rShoulder).normalize();
-      const y = s.chest.clone().sub(s.pelvis).normalize();
-      const z = x.clone().cross(y);
-      return [s.lElbow, s.lHand, s.rElbow, s.rHand].flatMap(joint => {
-        const offset = joint.clone().sub(s.chest);
-        return [x.dot(offset), y.dot(offset), z.dot(offset)];
-      });
-    };
-    const rest = frame(poseCouple(timeline, 0)!.man);
-    for (const t of samples) {
-      const { man } = poseCouple(timeline, t)!;
-      for (const side of ['l', 'r'] as const) {
-        const elbow = man[`${side}Elbow`];
-        const upper = man[`${side}Shoulder`].clone().sub(elbow);
-        const lower = man[`${side}Hand`].clone().sub(elbow);
-        expect(upper.angleTo(lower)).toBeCloseTo(side === 'l' ? LEFT_ELBOW : RIGHT_ELBOW, 6);
-        expect(upper.length()).toBeCloseTo(MAN.upperArm, 6);
-        expect(lower.length()).toBeCloseTo(MAN.forearm, 6);
+  it('keeps both arm segments fixed from shoulder through wrist throughout the syllabus', () => {
+    for (const figure of FIGURES) {
+      const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);
+      for (let beat = 0; beat <= tl.beats; beat += .125) {
+        const { man, lady } = poseCouple(tl, beat)!;
+        const where = `${figure.id} at ${beat}`;
+        for (const [s, p] of [[man, MAN], [lady, LADY]] as const) {
+          expect(s.lShoulder.distanceTo(s.rShoulder), where).toBeCloseTo(2 * p.shoulderHalf, 6);
+          for (const side of ['l', 'r'] as const) {
+            const elbow = s[`${side}Elbow`];
+            const wrist = s[`${side}Wrist`];
+            expect(s[`${side}Shoulder`].distanceTo(elbow), where).toBeCloseTo(p.upperArm, 6);
+            expect(elbow.distanceTo(wrist), where).toBeCloseTo(p.forearm, 6);
+          }
+        }
       }
-      frame(man).forEach((v, i) => expect(v).toBeCloseTo(rest[i]!, 6));
     }
   });
 
@@ -99,7 +93,7 @@ describe('pose', () => {
       const angles = poses.map(lady => {
         const elbow = lady[`${side}Elbow`];
         const upper = lady[`${side}Shoulder`].clone().sub(elbow);
-        const lower = lady[`${side}Hand`].clone().sub(elbow);
+        const lower = lady[`${side}Wrist`].clone().sub(elbow);
         return upper.angleTo(lower);
       });
       expect(Math.max(...angles) - Math.min(...angles)).toBeGreaterThan(Math.PI / 180);
@@ -113,11 +107,11 @@ describe('pose', () => {
       const left = man.lShoulder.clone().sub(man.rShoulder).normalize();
       const l = man.lElbow.clone().sub(man.lShoulder);
       const r = man.rElbow.clone().sub(man.rShoulder);
-      expect(l.dot(up)).toBeCloseTo(r.dot(up), 6);
-      expect(l.dot(up)).toBeGreaterThan(-0.02);
+      expect(Math.abs(l.dot(up) - r.dot(up))).toBeLessThan(.02);
+      expect(l.dot(up)).toBeGreaterThan(-.035);
       expect(l.dot(up)).toBeLessThanOrEqual(0);
-      expect(l.dot(left)).toBeGreaterThan(0.18);
-      expect(r.dot(left)).toBeLessThan(-0.18);
+      expect(l.dot(left)).toBeGreaterThan(0.26);
+      expect(r.dot(left)).toBeLessThan(-0.26);
     }
   });
 
@@ -127,16 +121,15 @@ describe('pose', () => {
       for (let beat = 0; beat <= tl.beats; beat += .125) {
         const { man, lady } = poseCouple(tl, beat)!;
         const where = `${figure.id} at ${beat}`;
-        const grip = joinedHands(man);
         const across = man.lShoulder.clone().sub(man.rShoulder).normalize();
         const upper = lady.rElbow.clone().sub(lady.rShoulder);
-        const lower = grip.hers.clone().sub(lady.rElbow);
+        const lower = lady.rWrist.clone().sub(lady.rElbow);
         expect(upper.length(), where).toBeCloseTo(LADY.upperArm, 6);
-        expect(lower.length(), where).toBeCloseTo(LADY.forearm - .055, 6);
+        expect(lower.length(), where).toBeCloseTo(LADY.forearm, 6);
         expect(upper.dot(across), where).toBeGreaterThan(.16);
         expect(lower.y, where).toBeGreaterThan(.08);
         expect(upper.angleTo(lower), where).toBeGreaterThan(Math.PI / 8);
-        expect(lower.angleTo(grip.rise), where).toBeLessThan(Math.PI / 3);
+        expect(lower.angleTo(lady.rPalm.fingers), where).toBeLessThan(Math.PI / 4);
       }
     }
   });
@@ -154,6 +147,39 @@ describe('pose', () => {
         expect(midpoint(man.rShoulder.y, man.rElbow.y), where).toBeLessThan(midpoint(lady.lHand.y, lady.lElbow.y));
         expect(midpoint(man.rElbow.y, man.rHand.y), where).toBeLessThan(midpoint(lady.lElbow.y, lady.lShoulder.y));
         expect(man.lHand.distanceTo(lady.rHand), where).toBeLessThan(0.001);
+      }
+    }
+  });
+
+  it('keeps the overlapping arms clear and the grip together through every figure', () => {
+    const point = new Vector3(), nearest = new Vector3();
+    function clearance(a: Line3, b: Line3) {
+      let minimum = Infinity;
+      for (let i = 0; i <= 16; i++) {
+        a.at(i / 16, point);
+        b.closestPointToPoint(point, true, nearest);
+        minimum = Math.min(minimum, point.distanceTo(nearest));
+      }
+      return minimum;
+    }
+    for (const figure of FIGURES) {
+      const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);
+      for (let beat = 0; beat <= tl.beats; beat += .125) {
+        const { man, lady } = poseCouple(tl, beat)!;
+        const where = `${figure.id} at ${beat}`;
+        const sleeve = new Line3(man.rShoulder, man.rElbow);
+        const support = new Line3(man.rElbow, man.rWrist);
+        expect(clearance(sleeve, new Line3(lady.lWrist, lady.lElbow)), where).toBeGreaterThan(.075);
+        expect(clearance(support, new Line3(lady.lElbow, lady.lShoulder)), where).toBeGreaterThan(.07);
+        expect(clearance(new Line3(man.lElbow, man.lWrist), new Line3(lady.rElbow, lady.rWrist)), where)
+          .toBeGreaterThan(.05);
+        // The closed clasp keeps its wrist spacing and finger angle as it rolls.
+        const gap = lady.rWrist.clone().sub(man.lWrist).dot(man.lPalm.normal);
+        expect(gap, where).toBeCloseTo(.072, 5);
+        expect(man.lPalm.normal.dot(lady.rPalm.normal), where).toBeCloseTo(1, 5);
+        const his = man.lPalm.fingers.clone().projectOnPlane(man.lPalm.normal);
+        const hers = lady.rPalm.fingers.clone().projectOnPlane(lady.rPalm.normal);
+        expect(his.angleTo(hers), where).toBeCloseTo(.81, 5);
       }
     }
   });
@@ -185,11 +211,52 @@ describe('pose', () => {
         const close = poseCouple(natural, offset + 2.7)![who];
         const spread = (s: Skeleton) => s.rAnkle.clone().sub(s.lAnkle).setY(0).length();
         const middle = drive.rAnkle.clone().lerp(drive.lAnkle, 0.5);
-        expect(spread(drive)).toBeGreaterThan(1.12);
+        expect(spread(drive)).toBeGreaterThan(1.2);
         expect(middle.sub(drive.pelvis).setY(0).length()).toBeLessThan(0.1);
         expect(spread(close)).toBeLessThan(0.22);
       }
     }
+  });
+
+  it('reaches through a soft knee before absorbing the weight and swinging across on two', () => {
+    for (const figureId of ['naturalTurn', 'reverseTurn'] as const) {
+      const tl = buildTimeline([{ figureId, adjust: 0 }], natural.startMan);
+      for (const offset of [0, 3]) {
+        const drive = tl.events[offset]!;
+        const contact = transferBeat(drive);
+        const at = (t: number) => poseCouple(tl, t)!;
+        for (const who of ['man', 'lady'] as const) {
+          const side = drive[who].foot === 'L' ? 'l' : 'r';
+          const knee = flexion(at(contact)[who], side);
+          expect(knee).toBeGreaterThan(.1);
+          expect(knee).toBeLessThan(.39);
+          expect(flexion(at(contact + .25)[who], side)).toBeGreaterThan(knee + .3);
+        }
+        const centre = (t: number) => {
+          const { man, lady } = at(t);
+          return man.pelvis.clone().lerp(lady.pelvis, .5).setY(0);
+        };
+        expect(centre(offset + 1).distanceTo(centre(offset + 2))).toBeGreaterThan(.64);
+      }
+    }
+  });
+
+  it('travels through the crest and carries sway through the next low point', () => {
+    const centre = (t: number) => {
+      const { man, lady } = poseCouple(natural, t)!;
+      return man.pelvis.clone().lerp(lady.pelvis, .5);
+    };
+    for (let i = 22; i < 40; i++) {
+      const a = centre(i / 10), b = centre((i + 1) / 10);
+      expect(a.clone().sub(b).setY(0).length()).toBeGreaterThan(.02);
+      if (i >= 24 && i < 35) expect(b.y).toBeLessThan(a.y);
+    }
+    const sway = (t: number) => frames(natural, 3, t - 3).man.sway;
+    expect(sway(3.45)).toBeLessThan(-.1);
+    expect(sway(3.7)).toBeGreaterThan(.1);
+    const before = sway(3.58) - sway(3.56);
+    const after = sway(3.6) - sway(3.58);
+    expect(Math.abs(before - after)).toBeLessThan(.001);
   });
 
   it('drives from bent knees, extends on rise and lowers late on three', () => {
@@ -283,7 +350,7 @@ describe('pose', () => {
       const standing = poseCouple(natural, 0)![who];
       const drive = poseCouple(natural, 0.6)![who];
       expect(standing.pelvis.y - drive.pelvis.y).toBeGreaterThan(0.24);
-      for (const side of ['l', 'r'] as const) expect(flexion(drive, side)).toBeGreaterThan(0.3);
+      expect(flexion(drive, who === 'man' ? 'l' : 'r')).toBeGreaterThan(.4);
     }
   });
 
@@ -380,6 +447,21 @@ describe('held shapes', () => {
     expect(held.lAnkle.distanceTo(held.rAnkle)).toBeGreaterThan(0.7);
   });
 
+  it('moves continuously into and out of held shapes', () => {
+    for (const figure of FIGURES.filter(f => f.steps.some(s => s.beats > 1))) {
+      const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);
+      let previous = poseCouple(tl, 0)!;
+      for (let i = 1; i <= tl.beats * 100; i++) {
+        const pose = poseCouple(tl, i / 100)!;
+        for (const who of ['man', 'lady'] as const) {
+          expect(pose[who].head.distanceTo(previous[who].head), figure.id).toBeLessThan(.03);
+          expect(Math.abs(pose[who].pelvis.y - previous[who].pelvis.y), figure.id).toBeLessThan(.012);
+        }
+        previous = pose;
+      }
+    }
+  });
+
   it('poses every figure with finite joints', () => {
     for (const figure of FIGURES) {
       const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);
@@ -398,18 +480,19 @@ describe('rise and hold', () => {
     for (const offset of [0, 3]) {
       for (const who of ['man', 'lady'] as const) {
         const top = poseCouple(natural, offset + 2.5)![who];
-        const low = poseCouple(natural, offset + 0.6)![who];
+        const loaded = poseCouple(natural, offset + 1)![who];
         for (const side of ['l', 'r'] as const) {
           expect(flexion(top, side)).toBeLessThan((20 * Math.PI) / 180);
-          expect(flexion(low, side)).toBeGreaterThan(flexion(top, side));
+          expect(flexion(loaded, side)).toBeGreaterThan(flexion(top, side));
         }
       }
     }
   });
 
-  it('extends the follower’s neck through sway with a small left head turn', () => {
+  it('extends the neck and varies the follower’s left head turn with shape', () => {
+    const turns = [];
     for (const t of samples) {
-      const { lady } = poseCouple(timeline, t)!;
+      const { lady, man } = poseCouple(timeline, t)!;
       const spine = lady.chest.clone().sub(lady.waist).normalize();
       const across = lady.lShoulder.clone().sub(lady.rShoulder);
       const face = lady.headFront.clone().sub(lady.head).normalize();
@@ -420,9 +503,14 @@ describe('rise and hold', () => {
       if (frames(timeline, i, (t - ev.t0) / (ev.t1 - ev.t0)).lady.promenade > 0) continue;
       expect(face.dot(spine)).toBeCloseTo(0, 6);
       const forward = across.cross(spine).normalize();
-      expect(face.angleTo(forward)).toBeCloseTo(Math.PI / 12, 6);
+      turns.push(face.angleTo(forward));
+      const right = man.rShoulder.clone().sub(man.lShoulder).normalize();
+      expect(lady.head.clone().sub(man.rShoulder).dot(right)).toBeGreaterThan(.025);
       expect(face.dot(spine.clone().cross(forward))).toBeGreaterThan(0);
     }
+    expect(Math.max(...turns) - Math.min(...turns)).toBeGreaterThan(.15);
+    expect(Math.min(...turns)).toBeGreaterThan(.16);
+    expect(Math.max(...turns)).toBeLessThan(.7);
   });
 
   it('looks down the shared travel line in promenade and turns smoothly back into hold', () => {
@@ -450,15 +538,33 @@ describe('rise and hold', () => {
     }
   });
 
-  it('keeps the clasp on the open forearm line and the supporting arm near level', () => {
-    for (const t of samples) {
-      const { man, lady } = poseCouple(timeline, t)!;
-      const upper = man.lShoulder.clone().sub(man.lElbow);
-      const forearm = joinedHands(man).his.sub(man.lElbow);
-      expect(upper.angleTo(forearm)).toBeCloseTo(LEFT_ELBOW, 6);
-      expect(LEFT_ELBOW).toBeGreaterThan(Math.PI / 2);
-      expect(RIGHT_ELBOW).toBeGreaterThan(Math.PI / 2);
-      expect(lady.lElbow.y).toBeCloseTo(Math.max(lady.lShoulder.y, man.rElbow.y + .055), 5);
+  it('turns both heads continuously across promenade entries and exits', () => {
+    for (const figure of FIGURES) {
+      const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);
+      if (!tl.events.some(e => e.positionFrom === 'promenade' || e.positionTo === 'promenade')) continue;
+      let previous = poseCouple(tl, 0)!;
+      for (let i = 1; i <= tl.beats * 100; i++) {
+        const current = poseCouple(tl, i / 100)!;
+        for (const who of ['man', 'lady'] as const) {
+          const gaze = (s: Skeleton) => s.headFront.clone().sub(s.head);
+          expect(gaze(current[who]).angleTo(gaze(previous[who])), `${figure.id} at ${i / 100}`).toBeLessThan(.1);
+        }
+        previous = current;
+      }
     }
+  });
+
+  it('keeps the clasp near eye level and varies the supporting bend with reach', () => {
+    const bends = [];
+    for (const t of samples) {
+      const { man } = poseCouple(timeline, t)!;
+      const up = man.chest.clone().sub(man.pelvis).normalize();
+      expect(Math.abs(man.lHand.clone().sub(man.head).dot(up))).toBeLessThan(.06);
+      const upper = man.rShoulder.clone().sub(man.rElbow);
+      const lower = man.rWrist.clone().sub(man.rElbow);
+      bends.push(upper.angleTo(lower));
+      expect(lower.dot(up)).toBeGreaterThan(-.15);
+    }
+    expect(Math.max(...bends) - Math.min(...bends)).toBeGreaterThan(.1);
   });
 });

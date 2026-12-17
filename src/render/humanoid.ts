@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { joinedHands, LADY, MAN, type Skeleton } from '../motion/pose';
+import { LADY, MAN, type Skeleton } from '../motion/pose';
 import { ContactShadows } from './ballroom';
-import { placeBackHand, supportingArm } from './hold';
+import { fitArm } from './hold';
 import { Limb } from './limbs';
 import { handModel, headModel } from './portrait';
 import { Bodice, fabric, loft, orient, oval, Overskirt, Shoe } from './tailoring';
@@ -73,20 +73,12 @@ export class Humanoid extends THREE.Group {
   }
 
   updateCouple(follower: Humanoid, pose: { man: Skeleton; lady: Skeleton }, past: { man: Skeleton; lady: Skeleton }, beat = 0) {
-    // Fit the dress before sampling the leader's hand contact.
-    follower.torso.fit(pose.lady);
-    this.torso.fit(pose.man);
-    const hand = this.hands[1]!;
-    placeBackHand(hand, follower.torso);
-    const { shoulder, elbow } = supportingArm(pose.man, hand.position);
-    const shift = elbow.clone().sub(pose.man.rElbow).multiplyScalar(.425)
-      .addScaledVector(shoulder.clone().sub(pose.man.rShoulder), .575);
-    const lady = { ...pose.lady, lHand: pose.lady.lHand.clone().add(shift) };
-    follower.update(lady, pose.man, past.lady, beat);
-    this.update(pose.man, lady, past.man, beat, { shoulder, elbow });
+    follower.update(pose.lady, pose.man, past.lady, beat);
+    this.update(pose.man, pose.lady, past.man, beat);
   }
 
-  private update(s: Skeleton, partner: Skeleton, previous: Skeleton, beat: number, support?: ReturnType<typeof supportingArm>): void {
+  private update(s: Skeleton, partner: Skeleton, previous: Skeleton, beat: number): void {
+    this.torso.fit(s);
     this.portrait.animate(beat);
     this.hips.position.copy(s.pelvis);
     const left = s.lHip.clone().sub(s.rHip);
@@ -101,25 +93,8 @@ export class Humanoid extends THREE.Group {
     const headLeft = vertical.clone().cross(face);
     orient(this.head, headLeft, face.clone().cross(headLeft));
 
-    const leader = this.man ? s : partner;
-    const clasp = joinedHands(leader);
-    const verticalFrame = leader.chest.clone().sub(leader.pelvis).normalize();
     for (const [i, side] of (['l', 'r'] as const).entries()) {
-      const grip = s[`${side}Hand`], elbow = s[`${side}Elbow`];
-      const hand = this.hands[i]!;
-      // Both palms use the same reference frame at the shared grip. At
-      // the other contacts fingers follow the partner's back or sleeve.
-      const joined = (i === 0) === this.man;
-      if (joined) {
-        hand.position.copy(this.man ? clasp.his : clasp.hers);
-        orient(hand, clasp.front, this.man ? clasp.palm : clasp.rise);
-      } else if (!this.man) {
-        const fingers = partner.rShoulder.clone().sub(grip).addScaledVector(verticalFrame, .074).normalize();
-        orient(hand, up.clone().negate(), fingers);
-        hand.position.copy(grip).addScaledVector(fingers, -.057);
-      }
-      const fitted = side === 'r' ? support : undefined;
-      this.arms[i]!.fit(fitted?.shoulder ?? s[`${side}Shoulder`], fitted?.elbow ?? elbow, hand.position);
+      fitArm(this.arms[i]!, this.hands[i]!, s, side);
       this.legs[i]!.fit(s[`${side}Hip`], s[`${side}Knee`], s[`${side}Ankle`]);
       this.shadows.fit(s[`${side}Ankle`], s[`${side}Toe`], i, this.man ? MAN.ankle : LADY.ankle);
       this.shoes[i]!.fit(s[`${side}Ankle`], s[`${side}Toe`]);

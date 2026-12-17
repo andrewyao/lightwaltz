@@ -36,15 +36,15 @@ const DEFAULT_RISE: Record<Count, [number, number]> = {
 const NO_RISE: [number, number] = [0, 0];
 
 // Travel of the couple in metres. Drive across the floor on a full
-// first count, with a shorter swing on two and compact pivot/lock steps.
+// first count, with room to swing through two and compact pivot/lock steps.
 function defaultLength(dir: Direction, count: Count, beats: number, turn: Eighths): number {
   if (dir === 'close') return 0;
   if (dir === 'crossBehind' || dir === 'crossFront') return 0.15;
   if (beats < 1) return count === '1' ? 0.65 : 0.38;
-  if (count === '1') return dir === 'fwd' || dir === 'back' ? 1.18 : 1.0;
+  if (count === '1') return dir === 'fwd' || dir === 'back' ? 1.28 : 1.08;
   if (Math.abs(turn) >= 3) return 0.32;
   if (count === '3') return dir === 'back' ? 0.52 : 0.38;
-  return dir === 'fwd' || dir === 'back' ? 0.65 : 0.52;
+  return dir === 'fwd' || dir === 'back' ? 0.8 : 0.76;
 }
 
 function defaultFootwork(count: Count, dir: Direction): string {

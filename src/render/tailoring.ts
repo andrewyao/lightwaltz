@@ -1,5 +1,6 @@
+import { WAIST_HEIGHT, bodice, section, torsoFrame, type Ring } from '../motion/torso';
 import * as THREE from 'three';
-import { LADY, MAN, TOE_HEIGHT, WAIST_HEIGHT, type Skeleton } from '../motion/pose';
+import { LADY, MAN, TOE_HEIGHT, type Skeleton } from '../motion/pose';
 
 export const fabric = (color: number, roughness = 0.6) => new THREE.MeshStandardMaterial({ color, roughness });
 // A small repeating twill softens highlights on tailored fabric at close range.
@@ -32,29 +33,14 @@ export function orient(obj: THREE.Object3D, left: THREE.Vector3, vertical: THREE
   obj.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(across, vertical.clone().normalize(), front));
 }
 
-type Ring = [height: number, width: number, depth: number, forward?: number];
-
 export function loft(rings: Ring[], dress = false) {
   const n = 64;
   const vertices: number[] = [], triangles: number[][] = [[], [], []];
-  rings.forEach(([y, w, d, z = 0], row) => {
+  rings.forEach((_, row) => {
     for (let i = 0; i < n; ++i) {
       const k = Math.min(i, n - i);
       const a = k * Math.PI / 32;
-      let width = w, depth = d, height = y, offset = z;
-      // Bend two continuous rings into the neckline. Interpolate the
-      // underlying ribcage profile at the new height to keep a smooth fit.
-      if (dress && row > 3 && row < 12) {
-        const edge = Math.cos(a) >= 0 ? .331 + .031 * Math.sin(a) : .362 - .042 * Math.cos(a) ** 2;
-        height = row <= 8 ? THREE.MathUtils.lerp(.14, edge, (row - 3) / 5)
-          : THREE.MathUtils.lerp(edge + .006, .39, (row - 9) / 3);
-        const hi = rings.findIndex(([h]) => h >= height);
-        const low = rings[hi - 1]!, high = rings[hi]!;
-        const u = (height - low[0]) / (high[0] - low[0]);
-        width = THREE.MathUtils.lerp(low[1], high[1], u);
-        depth = THREE.MathUtils.lerp(low[2], high[2], u);
-        offset = THREE.MathUtils.lerp(low[3] ?? 0, high[3] ?? 0, u);
-      }
+      const { width, depth, height, offset } = section(rings, row, a, dress);
       const x = (i > 32 ? -1 : 1) * Math.sin(a) * width;
       let front = offset + Math.cos(a) * depth;
       if (dress && Math.cos(a) > 0) {
@@ -137,12 +123,7 @@ export class Bodice extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
       [.24,.17,.119,.004],[.315,.193,.131,.016],[.367,.209,.134,.023],
       [.401,.217,.126,.02],[.435,.222,.112,.012],[.464,.212,.093,.006],
       [.484,.16,.08],[.497,.086,.074],[.502,.08,.071],[.506,.062,.057],
-    ] : [
-      [-.025,.15,.102],[.04,.14,.098],[.09,.129,.096],[.14,.117,.09],
-      [.19,.124,.096],[.229,.139,.104,.005],[.26,.15,.12,.012],[.29,.157,.128,.014],
-      [.312,.159,.127,.013],[.329,.162,.119,.011],[.35,.164,.102,.008],
-      [.365,.17,.092,.004],[.39,.181,.081],[.409,.172,.072],[.425,.125,.062],[.441,.044,.042],
-    ], !man);
+    ] : bodice, !man);
     if (linen) dressFront(shape);
     super(shape, linen ? [material, linen, fabric(0x343443, .38), fabric(0x181625, .43)]
       : [material, skin, fabric(0x622039, .69)]);
@@ -161,39 +142,15 @@ export class Bodice extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
 
   fit(s: Skeleton) {
     this.position.copy(s.pelvis);
-    const left = s.lHip.clone().sub(s.rHip).normalize();
-    const across = s.lShoulder.clone().sub(s.rShoulder).normalize();
-    const lumbar = s.waist.clone().sub(s.pelvis);
-    const ribs = s.chest.clone().sub(s.waist);
-    const neck = s.neck.clone().sub(s.chest).normalize();
-    const height = this.height;
-    const base = lumbar.clone().divideScalar(WAIST_HEIGHT);
-    const length = height - WAIST_HEIGHT;
+    const frame = torsoFrame(s, this.height);
+    const point = new THREE.Vector3();
     const vertices = this.geometry.getAttribute('position');
-    const x = new THREE.Vector3(), z = new THREE.Vector3(), point = new THREE.Vector3();
-    const centre = new THREE.Vector3(), tangent = new THREE.Vector3();
-    // A cubic spine passes through the waist and shoulder joints. Its
-    // tangents match the lower back and neck, including during sway.
     for (let i = 0; i < vertices.count; i++) {
       const y = this.rest.getY(i);
       if (i === 0 || y !== this.rest.getY(i - 1)) {
-        const u = (y - WAIST_HEIGHT) / length;
-        if (u <= 0) {
-          centre.copy(base).multiplyScalar(y);
-          tangent.copy(base);
-        } else if (u >= 1) {
-          centre.copy(lumbar).add(ribs).addScaledVector(neck, y - height);
-          tangent.copy(neck);
-        } else {
-          centre.copy(lumbar).addScaledVector(ribs, u*u*(3 - 2*u))
-            .addScaledVector(base, length*u*(1-u)**2).addScaledVector(neck, length*u*u*(u-1));
-          tangent.copy(ribs).multiplyScalar(6*u*(1-u)/length)
-            .addScaledVector(base, (1-u)*(1-3*u)).addScaledVector(neck, u*(3*u-2));
-        }
-        x.copy(left).lerp(across, THREE.MathUtils.smoothstep(y, 0.04, height)).normalize();
-        z.crossVectors(x, tangent).normalize();
+        frame.at(y);
       }
-      point.copy(centre).addScaledVector(x, this.rest.getX(i)).addScaledVector(z, this.rest.getZ(i));
+      frame.point(point, this.rest.getX(i), this.rest.getZ(i));
       vertices.setXYZ(i, point.x, point.y, point.z);
     }
     vertices.needsUpdate = true;

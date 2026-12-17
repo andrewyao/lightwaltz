@@ -2,7 +2,7 @@
  * Turns figures into floor positions. The man's body path is integrated from
  * the step chart; the lady's body is placed relative to the man by the
  * couple's position (closed, promenade, ...); each dancer's stepping foot lands
- * under that dancer's body at the end of the step.
+ * near that dancer's body at the end of the step.
  */
 import { getFigure } from '../data/figures';
 import type { Direction, Eighths, Figure, FigureId, Foot, Position, Step } from '../model/types';
@@ -232,10 +232,14 @@ export function buildTimeline(entries: readonly TimelineEntry[], startMan: Body)
 
 /** Moves the stepping foot in `feet` and returns the step. */
 function placeFoot(feet: Feet, step: Step, from: Body, to: Body, closing: boolean, close?: Body): DancerStep {
-  // A closing foot lands against the supporting foot, even when the body
-  // turned on the step and is no longer centred over it. Allow a little gap
-  // on a turning close, so the body stays over both feet.
-  const under = local(close ?? to, 0, footOffset(step.foot, step.dir));
+  // Reach past the body on a long heel lead. Step directions are the
+  // leader's, so on a back step the follower is the one driving forward.
+  const facing = dir(from.heading);
+  const travel = sub(to.pos, from.pos);
+  const drive = step.count === '1' && travel.x * facing.x + travel.y * facing.y > 1;
+  const reach = drive ? (step.dir === 'back' ? .05 : .025) : 0;
+  const under = local(close ?? to, reach, footOffset(step.foot, step.dir));
+  // Close against the supporting foot, allowing a little drift on a turn.
   const beside = local({ pos: feet[step.foot === 'L' ? 'R' : 'L'], heading: to.heading }, 0, 2 * footOffset(step.foot, 'close'));
   const drift = sub(under, beside);
   const footTo = step.manHolds
