@@ -33,6 +33,8 @@ body {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   height: 100vh;
+  /* The dynamic viewport excludes mobile browser chrome, so the transport stays on screen. */
+  height: 100dvh;
 }
 
 #side {
@@ -282,8 +284,9 @@ button:disabled {
   top: 14px;
   right: 14px;
   display: flex;
+  flex-direction: column;
   gap: 6px;
-  align-items: center;
+  align-items: stretch;
   transition: right 0.2s ease;
 }
 
@@ -306,9 +309,10 @@ label.check {
 
 #transport {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  padding: 8px 12px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
   background: var(--panel);
   border-top: 1px solid var(--line);
 }
@@ -319,6 +323,7 @@ label.check {
 
 #scrub {
   flex: 1;
+  min-width: 120px;
   accent-color: var(--gold);
 }
 
@@ -507,5 +512,65 @@ label.check {
 
   #details {
     max-height: 40vh;
+  }
+
+  #hud {
+    max-width: calc(100% - 150px);
+  }
+
+  #hudFigure {
+    font-size: 20px;
+  }
+
+  #hudStep {
+    font-size: 12px;
+  }
+
+  #hudStep .count {
+    font-size: 26px;
+  }
+
+  /* Play, step and scrubber share the first row; tempo and speed wrap below. */
+  #transport {
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+
+  #transport {
+    position: relative;
+  }
+
+  /* Float play/pause over the bottom-left of the stage, clear of the transport rows. */
+  #transport #play {
+    position: absolute;
+    left: 14px;
+    bottom: calc(100% + 14px);
+    z-index: 5;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    font-size: 20px;
+    background: rgba(232, 194, 122, 0.6);
+    border-color: rgba(232, 194, 122, 0.8);
+    backdrop-filter: blur(4px);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  }
+
+  #transport .mono {
+    min-width: 0;
+    order: 1;
+  }
+
+  #transport label {
+    order: 1;
+    gap: 4px;
+  }
+
+  #transport .mono {
+    font-size: 11px;
+  }
+
+  #transport input[type='number'] {
+    width: 54px;
   }
 }
