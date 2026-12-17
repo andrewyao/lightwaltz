@@ -102,6 +102,9 @@ export function createStage(container: HTMLElement, room: Room): Stage {
     renderer.setSize(w, h, false);
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
+    // Resizing clears the canvas, and resize observers run after this
+    // frame's render: draw now or the browser shows a blank frame.
+    renderer.render(scene, camera);
   };
   new ResizeObserver(resize).observe(container);
   resize();

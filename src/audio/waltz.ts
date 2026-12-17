@@ -30,6 +30,9 @@ export class WaltzBand {
   /** Call from a user gesture: browsers only start audio after one. */
   wake(): void {
     if (!this.context) {
+      // iOS plays Web Audio as ambient sound, muted by the silent switch.
+      const session = (navigator as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = 'playback';
       this.context = new AudioContext();
       this.output = this.context.createGain();
       this.output.gain.value = 0.22;

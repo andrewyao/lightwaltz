@@ -241,7 +241,6 @@ let lastBeat = -1;
 let lastTimeline: Timeline | undefined;
 let redraw = true;
 rig.controls.addEventListener('change', () => { redraw = true; });
-new ResizeObserver(() => { redraw = true; }).observe($('stage'));
 stage.renderer.domElement.addEventListener('webglcontextrestored', () => { redraw = true; });
 
 function frame(now: number): void {
