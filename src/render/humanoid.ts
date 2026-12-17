@@ -5,12 +5,13 @@ import { Limb } from './limbs';
 import { handModel, headModel } from './portrait';
 import { Bodice, fabric, loft, orient, oval, Overskirt, Shoe } from './tailoring';
 
-export const TAILSUIT = { top: 0x1c2334, legs: 0x191f2f, shoes: 0x100f14, skin: 0xcd9173, build: 'man' };
-export const PRACTICE_DRESS = { top: 0xaf082c, legs: 0xb57b65, shoes: 0xc99062, skin: 0xeaac8e, build: 'lady' };
+export const PRACTICE_SHIRT = { top: 0x396083, legs: 0x191f2f, shoes: 0x100f14, skin: 0xcd9173, build: 'man' };
+export const PRACTICE_DRESS = { top: 0xab355a, legs: 0xb57b65, shoes: 0xc99062, skin: 0xeaac8e, build: 'lady' };
 
 const up = new THREE.Vector3(0, 1, 0);
 
 export class Humanoid extends THREE.Group {
+  private readonly portrait: ReturnType<typeof headModel>;
   private readonly head: THREE.Group;
   private readonly hips = new THREE.Group();
   private readonly torso: Bodice;
@@ -18,61 +19,47 @@ export class Humanoid extends THREE.Group {
   private readonly hands: THREE.Mesh[];
   private readonly arms: Limb[] = [];
   private readonly legs: Limb[] = [];
-  private readonly cuffs: THREE.Mesh[] = [];
   private readonly shoes: Shoe[];
   private readonly skirt?: Overskirt;
   private readonly man: boolean;
   private readonly shadows = new ContactShadows();
 
-  constructor(outfit: typeof TAILSUIT) {
+  constructor(outfit: typeof PRACTICE_SHIRT) {
     super();
     const man = this.man = outfit.build === 'man';
-    const top = fabric(outfit.top, man ? 0.68 : 0.42);
+    const top = fabric(outfit.top, 0.81);
     const legs = fabric(outfit.legs, 0.73);
     const skin = fabric(outfit.skin, 0.68);
     const shoes = fabric(outfit.shoes, man ? 0.24 : 0.4);
-    const ivory = fabric(0xfaf6ee);
-    const gold = fabric(0xffca78, 0.26);
-    gold.metalness = 0.38;
-    this.torso = new Bodice(man, top, skin, ivory);
-    this.head = headModel(man, gold);
+    this.torso = new Bodice(man, top, skin);
+    this.portrait = headModel(man);
+    this.head = this.portrait.head;
     this.shoes = [new Shoe(man, shoes), new Shoe(man, shoes)];
     this.hands = [handModel(man, true), handModel(man, false)];
     this.add(this.torso, this.head, this.hips, this.collar, ...this.hands, ...this.shoes);
     if (man) oval(this.hips, legs, 0, 0, -0.003, 0.162, 0.104, 0.105);
 
     const neck = new THREE.Mesh(loft([
-      [0,.101,.079],[.04,.078,.066],[.072,.056,.054],[.11,.049,.05],[.16,.051,.052],[.19,.053,.054],
+      [0,.101,.079],[.04,.078,.066],[.072,.061,.056],[.11,.051,.05],[.145,.05,.051],[.18,.054,.056,-.006],[.21,.056,.063,-.013],
     ]), skin);
     if (!man) neck.scale.set(.83,.96,.84);
     this.collar.add(neck);
-    if (man) {
-      this.collar.add(new THREE.Mesh(loft([[.026,.092,.083,.007],[.052,.077,.073,.005],[.087,.064,.064],[.089,.049,.05]]), ivory));
-      const satin = fabric(0x0c0e19, 0.34);
-      for (const side of [-1, 1]) {
-        oval(this.collar, satin, .026 * side, .049, .09, .026, .022, .012).rotation.z = .22 * side;
-        oval(this.collar, satin, .032 * side, .04, .09, .02, .012, .011);
-      }
-      oval(this.collar, satin, 0, .048, .097, .015, .016, .013);
-    } else {
-      this.collar.add(new THREE.Mesh(loft([[.055,.058,.054],[.064,.054,.051]]), gold));
-      oval(this.collar, gold, 0, .044, .061, .007, .014, .004);
+    if (!man) {
       this.skirt = new Overskirt(outfit.top);
       this.add(this.skirt);
     }
     for (let i = 0; i < 2; i++) {
-      this.arms.push(new Limb(man, false, man ? top : skin));
+      this.arms.push(new Limb(man, false, skin, top));
       this.legs.push(new Limb(man, true, legs));
-      const r = man ? .035 : .024;
-      this.cuffs.push(new THREE.Mesh(new THREE.CylinderGeometry(r, r, man ? .038 : .009, 24), man ? ivory : gold));
     }
-    this.add(this.shadows, ...this.arms, ...this.legs, ...this.cuffs);
+    this.add(this.shadows, ...this.arms, ...this.legs);
     this.traverse(o => {
       if (o instanceof THREE.Mesh && !(o.material as THREE.Material).transparent) o.castShadow = true;
     });
   }
 
-  update(s: Skeleton, partner: Skeleton, previous: Skeleton): void {
+  update(s: Skeleton, partner: Skeleton, previous: Skeleton, beat = 0): void {
+    this.portrait.animate(beat);
     this.torso.fit(s);
     this.hips.position.copy(s.pelvis);
     const left = s.lHip.clone().sub(s.rHip);
@@ -118,9 +105,6 @@ export class Humanoid extends THREE.Group {
         hand.position.copy(grip).addScaledVector(fingers, -.057);
       }
       this.arms[i]!.fit(s[`${side}Shoulder`], elbow, hand.position);
-      const cuff = this.cuffs[i]!;
-      cuff.position.copy(hand.position).lerp(elbow, .045);
-      cuff.quaternion.setFromUnitVectors(up, hand.position.clone().sub(elbow).normalize());
       this.legs[i]!.fit(s[`${side}Hip`], s[`${side}Knee`], s[`${side}Ankle`]);
       this.shadows.fit(s[`${side}Ankle`], s[`${side}Toe`], i, this.man ? MAN.ankle : LADY.ankle);
       this.shoes[i]!.fit(s[`${side}Ankle`], s[`${side}Toe`]);

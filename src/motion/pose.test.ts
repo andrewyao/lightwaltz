@@ -93,6 +93,19 @@ describe('pose', () => {
     }
   });
 
+  it('lets each follower elbow bend with her reach through the routine', () => {
+    const poses = samples.map(t => poseCouple(timeline, t)!.lady);
+    for (const side of ['l', 'r'] as const) {
+      const angles = poses.map(lady => {
+        const elbow = lady[`${side}Elbow`];
+        const upper = lady[`${side}Shoulder`].clone().sub(elbow);
+        const lower = lady[`${side}Hand`].clone().sub(elbow);
+        return upper.angleTo(lower);
+      });
+      expect(Math.max(...angles) - Math.min(...angles)).toBeGreaterThan(Math.PI / 180);
+    }
+  });
+
   it('holds both elbows wide and just below the moving shoulder line', () => {
     for (const t of samples) {
       const { man } = poseCouple(timeline, t)!;

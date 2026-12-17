@@ -5,7 +5,7 @@ import { alignmentName, type FigureId, type Level } from './model/types';
 import type { Timeline } from './motion/choreography';
 import { coupleFrame, poseCouple } from './motion/pose';
 import { CAMERA_MODES, CameraRig, type CameraMode, type Subject } from './render/camera';
-import { PRACTICE_DRESS, Humanoid, TAILSUIT } from './render/humanoid';
+import { PRACTICE_DRESS, Humanoid, PRACTICE_SHIRT } from './render/humanoid';
 import { createStage, drawFootprints } from './render/scene';
 import { StickFigure } from './render/stick';
 import { createGraphView } from './ui/graphView';
@@ -19,7 +19,7 @@ const rig = new CameraRig(stage.camera, stage.renderer.domElement, room);
 
 const manStick = new StickFigure(0x6fa8ff);
 const ladyStick = new StickFigure(0xff7a8a);
-const manBody = new Humanoid(TAILSUIT);
+const manBody = new Humanoid(PRACTICE_SHIRT);
 const ladyBody = new Humanoid(PRACTICE_DRESS);
 stage.scene.add(manStick, ladyStick, manBody, ladyBody);
 
@@ -329,8 +329,8 @@ function updateDancers(tl: Timeline | undefined): void {
     }
     if (showHuman) {
       const past = poseCouple(tl, Math.max(0, state.beat - 0.24)) ?? pose;
-      manBody.update(pose.man, pose.lady, past.man);
-      ladyBody.update(pose.lady, pose.man, past.lady);
+      manBody.update(pose.man, pose.lady, past.man, state.beat);
+      ladyBody.update(pose.lady, pose.man, past.lady, state.beat);
     }
     const { centre, heading } = coupleFrame(pose);
     const look = (head: THREE.Vector3, front: THREE.Vector3) => front.clone().sub(head).setY(0).normalize().multiplyScalar(3).add(head);

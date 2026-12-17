@@ -23,26 +23,18 @@ export function orient(obj: THREE.Object3D, left: THREE.Vector3, vertical: THREE
 
 type Ring = [height: number, width: number, depth: number, forward?: number];
 
-// Optional angles on each side of the centre seam mark the edges of
-// the shirt and lapels. All panels share the same twist down the spine.
-type Cut = [...Ring, shirt?: number, lapel?: number];
-
-export function loft(rings: Cut[], dress = false) {
+export function loft(rings: Ring[], dress = false) {
   const n = 64;
   const vertices: number[] = [], triangles: number[][] = [[], [], []];
-  rings.forEach(([y, w, d, z = 0, shirt, lapel], row) => {
+  rings.forEach(([y, w, d, z = 0], row) => {
     for (let i = 0; i < n; ++i) {
       const k = Math.min(i, n - i);
-      const a = shirt === undefined || lapel === undefined ? k * Math.PI / 32
-        : k <= 6 ? k * shirt / 6
-        : k <= 10 ? THREE.MathUtils.lerp(shirt, lapel, (k - 6) / 4)
-        : THREE.MathUtils.lerp(lapel, Math.PI, (k - 10) / 22);
-      const ridge = lapel && k === 9 ? .005 : 0;
+      const a = k * Math.PI / 32;
       let width = w, depth = d, height = y, offset = z;
       // Bend two continuous rings into the neckline. Interpolate the
       // underlying ribcage profile at the new height to keep a smooth fit.
       if (dress && row > 3 && row < 12) {
-        const edge = Math.cos(a) >= 0 ? .315 + .047 * Math.sin(a) : .35 - .139 * Math.cos(a) ** 2;
+        const edge = Math.cos(a) >= 0 ? .331 + .031 * Math.sin(a) : .362 - .042 * Math.cos(a) ** 2;
         height = row <= 8 ? THREE.MathUtils.lerp(.14, edge, (row - 3) / 5)
           : THREE.MathUtils.lerp(edge + .006, .39, (row - 9) / 3);
         const hi = rings.findIndex(([h]) => h >= height);
@@ -52,13 +44,13 @@ export function loft(rings: Cut[], dress = false) {
         depth = THREE.MathUtils.lerp(low[2], high[2], u);
         offset = THREE.MathUtils.lerp(low[3] ?? 0, high[3] ?? 0, u);
       }
-      vertices.push((i > 32 ? -1 : 1) * Math.sin(a) * width, height, offset + Math.cos(a) * depth + ridge);
+      vertices.push((i > 32 ? -1 : 1) * Math.sin(a) * width, height, offset + Math.cos(a) * depth);
       if (row > 0) {
         const j = row * n + i, next = row * n + (i + 1) % n;
         const panel = Math.min(i, n - i - 1);
-        const strap = Math.abs(panel - 15.5) < 2;
+        const strap = Math.abs(panel - 15.5) < 7;
         const material = dress ? (row === 3 || row === 9 ? 2 : row > 9 && !strap ? 1 : 0)
-          : !rings[row - 1]?.[4] || shirt === undefined ? 0 : panel < 6 ? 1 : panel < 10 ? 2 : 0;
+          : 0;
         triangles[material]!.push(j - n, next - n, j, j, next - n, next);
       }
     }
@@ -79,21 +71,20 @@ export class Bodice extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
   private readonly rest: THREE.BufferAttribute;
   private readonly height: number;
 
-  constructor(man: boolean, material: THREE.Material, skin: THREE.Material, ivory: THREE.Material) {
+  constructor(man: boolean, material: THREE.Material, skin: THREE.Material) {
     const shape = loft(man ? [
-      [-.092,.183,.13,-.005],[-.026,.183,.132,-.005],[.033,.181,.127],
-      [.112,.154,.111,0,.001,.002],[.15,.152,.11,0,.032,.15],
-      [.24,.17,.119,.004,.144,.39],[.315,.193,.131,.016,.218,.55],
-      [.367,.209,.134,.023,.26,.69],[.39,.214,.13,.022,.287,.564],
-      [.401,.217,.126,.02,.3,.69],[.435,.222,.112,.012,.32,.57],
-      [.464,.212,.093,.006,.342,.52],[.484,.16,.08,0,.42,.61],[.504,.065,.054,0,.65,.83],
+      [-.044,.186,.133,-.005],[-.029,.186,.133,-.005],[.023,.18,.127],
+      [.055,.169,.118],[.078,.175,.12,.002],[.093,.168,.117],[.15,.158,.112],
+      [.24,.17,.119,.004],[.315,.193,.131,.016],[.367,.209,.134,.023],
+      [.401,.217,.126,.02],[.435,.222,.112,.012],[.464,.212,.093,.006],
+      [.484,.16,.08],[.497,.086,.074],[.502,.08,.071],[.506,.062,.057],
     ] : [
-      [-.025,.17,.12],[.04,.154,.11],[.09,.129,.096],[.14,.117,.09],
+      [-.025,.15,.102],[.04,.14,.098],[.09,.129,.096],[.14,.117,.09],
       [.19,.124,.096],[.229,.139,.104,.005],[.26,.15,.12,.012],[.29,.157,.128,.014],
       [.312,.159,.127,.013],[.329,.162,.119,.011],[.35,.164,.102,.008],
       [.365,.17,.092,.004],[.39,.181,.081],[.409,.172,.072],[.425,.125,.062],[.441,.044,.042],
     ], !man);
-    super(shape, [material, man ? ivory : skin, fabric(man ? 0x101423 : 0x700e27, .32)]);
+    super(shape, [material, skin, fabric(0x622039, .69)]);
     this.height = man ? MAN.torso : LADY.torso;
     // Match the pattern's shoulder seam to the anatomical shoulder.
     if (!man) shape.scale(1, this.height / .39, 1);
@@ -158,13 +149,13 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
     }
     g.setIndex(indices);
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((rows + 1) * pleats * 3), 3));
-    const silk = fabric(color, .49);
+    const silk = fabric(color, .75);
     silk.side = THREE.DoubleSide;
     const chiffon = silk.clone();
     chiffon.transparent = true;
     chiffon.opacity = .63;
     chiffon.depthWrite = false;
-    const trim = fabric(0x7b0922, .33);
+    const trim = fabric(0x622039, .69);
     trim.side = THREE.DoubleSide;
     g.addGroup(0, 21 * pleats * 6, 0);
     g.addGroup(21 * pleats * 6, 6 * pleats * 6, 1);

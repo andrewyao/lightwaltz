@@ -14,15 +14,15 @@ export function span(mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3): 
 // Distance along the limb (0 = shoulder/hip, 1 = elbow/knee, 2 = wrist/ankle),
 // cross section in metres, and optional offset toward the outside of the bend.
 type Section = [number, number, number, number?];
-const sleeve: Section[] = [
-  [-.2,.006,.006],[-.16,.041,.041],[-.09,.057,.058],[0,.064,.064],[.2,.066,.064],
-  [.46,.062,.061],[.8,.052,.053],[.91,.054,.055],[1,.051,.052],[1.1,.053,.053],
-  [1.23,.05,.051],[1.55,.046,.047],[1.91,.039,.041],[1.92,.029,.032],
-];
 const arm: Section[] = [
   [-.17,.009,.009],[-.13,.037,.035],[-.06,.046,.045],[.04,.049,.049],[.18,.048,.049],
   [.34,.043,.045],[.49,.041,.045],[.75,.035,.038],[.91,.031,.032],[1,.032,.032],
   [1.1,.032,.033],[1.24,.034,.035],[1.36,.033,.034],[1.65,.026,.026],[1.94,.018,.023],[2.03,.016,.022],
+];
+const sleeve: Section[] = [
+  [-.19,.01,.01],[-.14,.042,.041],[-.07,.055,.055],[.05,.06,.06],[.2,.058,.059],
+  [.4,.054,.055],[.46,.055,.056],[.47,.054,.055],[.47,.047,.051],
+  ...arm.slice(6).map(([t,w,d]): Section => [t,w*1.16,d*1.15]),
 ];
 const trousers: Section[] = [
   [-.15,.053,.063],[0,.083,.103],[.19,.088,.106],[.48,.081,.097],[.84,.069,.08],
@@ -39,11 +39,11 @@ const tights: Section[] = [
 const sides = 24;
 
 /** One continuous surface with a bisecting cross section at the joint. */
-export class Limb extends THREE.Mesh<THREE.BufferGeometry, THREE.Material> {
+export class Limb extends THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]> {
   private readonly profile: Section[];
 
-  constructor(man: boolean, leg: boolean, material: THREE.Material) {
-    super(new THREE.BufferGeometry(), material);
+  constructor(man: boolean, leg: boolean, material: THREE.Material, shirt?: THREE.Material) {
+    super(new THREE.BufferGeometry(), man && shirt ? [shirt, material] : material);
     this.profile = leg ? man ? trousers : tights : man ? sleeve : arm;
     const indices = [];
     for (let row = 1; row < this.profile.length; row++) {
@@ -53,6 +53,11 @@ export class Limb extends THREE.Mesh<THREE.BufferGeometry, THREE.Material> {
       }
     }
     this.geometry.setIndex(indices);
+    if (this.profile === sleeve) {
+      const hem = 8 * sides * 6;
+      this.geometry.addGroup(0, hem, 0);
+      this.geometry.addGroup(hem, indices.length - hem, 1);
+    }
     this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.profile.length * sides * 3), 3));
     this.castShadow = true;
     this.frustumCulled = false;
