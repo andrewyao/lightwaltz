@@ -192,7 +192,7 @@ function varnish(geometry: THREE.PlaneGeometry) {
       float blur = smoothstep(1., 8., vUv.w);
       vec3 reflection = textureLod(tDiffuse, uv, 1.25 + blur * 2.5).rgb;
       float grazing = 1. - abs(normalize(eye).y);
-      gl_FragColor = vec4(reflection, (.17 + .28 * blur) * smoothstep(0., .4, grazing));
+      gl_FragColor = vec4(reflection, (.12 + .21 * blur) * smoothstep(0., .4, grazing));
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`;
@@ -200,6 +200,26 @@ function varnish(geometry: THREE.PlaneGeometry) {
   mirror.position.y = .0004;
   mirror.renderOrder = -2;
   return mirror;
+}
+
+// Repeat a softly lit strip of curtains around the perimeter of the studio.
+function studioCurtain() {
+  const g = canvas(512, 512);
+  for (let x = 0; x < 512; x++) {
+    const a = x * Math.PI / 256;
+    const fold = 12 * a + .53 * Math.sin(5*a) + .35 * Math.cos(3*a);
+    const value = 164 + 9 * Math.cos(fold) + 4 * Math.sin(2*fold) + 3 * Math.cos(21*a);
+    g.fillStyle = `rgb(${value}, ${value-5}, ${value-3})`;
+    g.fillRect(x, 0, 1, 512);
+  }
+  const shade = g.createLinearGradient(0, 0, 0, 512);
+  shade.addColorStop(0, '#211a3055');
+  shade.addColorStop(.79, '#211a3000');
+  shade.addColorStop(.94, '#211a3011');
+  shade.addColorStop(1, '#211a3066');
+  g.fillStyle = shade;
+  g.fillRect(0, 0, 512, 512);
+  return materialMap(g);
 }
 
 export function ballroom(room: Room) {
@@ -215,20 +235,29 @@ export function ballroom(room: Room) {
   floor.receiveShadow = true;
   hall.add(floor, varnish(geometry));
   const bay = windowBay();
+  const curtain = studioCurtain();
+  const walls = new THREE.Group(), curtains = new THREE.Group();
+  curtains.visible = false;
+  hall.add(walls, curtains);
   for (let i = 0; i < 4; i++) {
     const width = i % 2 ? d : w, distance = (i % 2 ? w : d) / 2;
     const map = bay.clone();
     map.repeat.x = Math.round(width / 3.5);
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(width, 5.25), new THREE.MeshBasicMaterial({ map, color: 0xb5a4ac }));
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(width, 5.25), new THREE.MeshBasicMaterial({ map, color: 0x958995 }));
     wall.rotation.y = i * Math.PI / 2;
     wall.position.set(-distance*Math.sin(wall.rotation.y), 2.625, -distance*Math.cos(wall.rotation.y));
-    hall.add(wall);
+    walls.add(wall);
+    const cloth = curtain.clone();
+    cloth.repeat.x = map.repeat.x;
+    const backdrop = wall.clone();
+    backdrop.material = new THREE.MeshBasicMaterial({ map: cloth, fog: false });
+    curtains.add(backdrop);
   }
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({color: 0x261c22}));
   ceiling.position.y = 5.25;
   ceiling.rotation.x = Math.PI / 2;
-  hall.add(ceiling);
-  return hall;
+  walls.add(ceiling);
+  return { hall, walls, curtains };
 }
 
 // A broad shadow under each shoe and a smaller one at the ball of
@@ -263,7 +292,7 @@ export class ContactShadows extends THREE.Group {
     patch.rotation.y = contact.rotation.y = Math.atan2(toe.x - ankle.x, toe.z - ankle.z);
     patch.scale.set(.32 + lift, 1, .63 + lift);
     contact.scale.set(.17, 1, .26);
-    patch.material.opacity = .78 / (1 + 18 * lift);
+    patch.material.opacity = .86 / (1 + 18 * lift);
     contact.material.opacity = .83 * THREE.MathUtils.clamp(1.32 - 14 * toe.y, 0, 1);
   }
 }

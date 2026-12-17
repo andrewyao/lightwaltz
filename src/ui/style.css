@@ -307,6 +307,15 @@ button:disabled {
   display: none;
 }
 
+/* Routine sits outside the gear menu; on desktop keep it after the toggles. */
+#sideToggle {
+  order: 1;
+}
+
+#graphToggle {
+  order: 2;
+}
+
 label.check {
   background: rgba(30, 24, 36, 0.85);
   border: 1px solid var(--line);
@@ -538,10 +547,24 @@ label.check {
     font-size: 26px;
   }
 
-  /* Settings and panel toggles collapse behind a gear. */
+  /* Settings collapse behind a gear; Routine stays beside it. */
+  #viewBar {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: end;
+  }
+
+  #sideToggle {
+    order: 0;
+    height: 40px;
+  }
+
+  #viewMenu {
+    grid-column: 1 / -1;
+  }
+
   #gearToggle {
     display: block;
-    align-self: flex-end;
     width: 40px;
     height: 40px;
     padding: 0;

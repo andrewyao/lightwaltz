@@ -371,6 +371,38 @@ function separateFeet(man: Stance, lady: Stance) {
   }
 }
 
+// Palm axes and wrist origins in the moving ballroom frame. The shared
+// hand joint marks the clasp, while the sleeve meshes end at the wrists.
+export function joinedHands(leader: Pick<Skeleton, 'lHand' | 'lElbow' | 'lShoulder' | 'rShoulder' | 'chest' | 'pelvis'>) {
+  const up = leader.chest.clone().sub(leader.pelvis).normalize();
+  const left = leader.lShoulder.clone().sub(leader.rShoulder).normalize();
+  const front = left.clone().cross(up).normalize();
+  const rise = left.clone().applyAxisAngle(front, .52);
+  const palm = up.clone().applyAxisAngle(front, .52);
+  const his = leader.lHand.clone().addScaledVector(leader.lElbow.clone().sub(leader.lHand).normalize(), .081);
+  const hers = his.clone().addScaledVector(rise, -.056).addScaledVector(front, .058).addScaledVector(palm, .068);
+  return { his, hers, front, rise, palm: palm.addScaledVector(front, .16) };
+}
+
+// The possible elbow positions form a circle about the shoulder–wrist axis.
+// Select its outward arc at a gentle lift above her shoulder.
+function joinedElbow(shoulder: Vector3, wrist: Vector3, hisElbow: Vector3, front: Vector3) {
+  const axis = wrist.clone().sub(shoulder);
+  const reach = axis.length();
+  axis.normalize();
+  // The original forearm length runs to the grip, 55 mm beyond the wrist.
+  const upper = LADY.upperArm, lower = LADY.forearm - .055;
+  const along = clamp((reach * reach + upper * upper - lower * lower) / (2 * reach), 0, upper);
+  const centre = shoulder.clone().addScaledVector(axis, along);
+  const radius = Math.sqrt(Math.max(0, upper * upper - along * along));
+  const vertical = UP.clone().addScaledVector(axis, -axis.y).normalize();
+  const outward = axis.clone().cross(vertical);
+  if (outward.dot(front) < 0) outward.negate();
+  const height = Math.max(shoulder.y + .035, hisElbow.y + .045);
+  const lift = clamp((height - centre.y) / Math.max(.001, vertical.y), -radius, radius);
+  return centre.addScaledVector(vertical, lift).addScaledVector(outward, Math.sqrt(Math.max(0, radius * radius - lift * lift)));
+}
+
 export function poseCouple(timeline: Timeline, t: number): CouplePose | undefined {
   const i = eventAt(timeline, t);
   if (i < 0) return undefined;
@@ -398,14 +430,11 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
     const elbow = shoulder.clone().addScaledVector(upper, MAN.upperArm);
     return [elbow, elbow.clone().add(lower)] as const;
   };
-  const [mlElbow, mlHand] = frameArm(m.lShoulder, 1, 0.09, local(-0.06, 0.18, 0.29));
+  const [mlElbow, mlHand] = frameArm(m.lShoulder, 1, 0.064, local(-0.06, 0.18, 0.29));
   const [mrElbow, mrHand] = frameArm(m.rShoulder, -1, 0.24, local(0.24, -0.135, 0.18));
-  // Aim her elbows out and above his sleeves in the moving frame.
-  // On the supporting side, rest her hand on top of his upper arm.
-  // His elbow is farther out than hers, so it travels higher on left
-  // sway. Lift her bend direction with that side of the frame.
-  const joinedPole = l.rShoulder.clone().add(front).addScaledVector(up, 0.1 + 2.1 * m.left.y);
-  const [lrElbow, lrHand] = arm(l.rShoulder, mlHand, LADY, joinedPole);
+  const grip = joinedHands({ ...m, lHand: mlHand, lElbow: mlElbow });
+  const lrElbow = joinedElbow(l.rShoulder, grip.hers, mlElbow, front);
+  const lrHand = mlHand.clone();
   const onArm = m.rShoulder.clone().lerp(mrElbow, 0.425).addScaledVector(up, 0.078);
   const [llElbow, llHand] = arm(l.lShoulder, onArm, LADY, l.lShoulder.clone().add(local(-0.3, 0.14, -0.08)));
 

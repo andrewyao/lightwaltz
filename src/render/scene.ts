@@ -9,6 +9,7 @@ export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   footprints: THREE.Group;
+  setStudio: (enabled: boolean) => void;
   resize: () => void;
   lightAt: (centre: THREE.Vector3) => void;
 }
@@ -61,7 +62,7 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   const camera = new THREE.PerspectiveCamera(45, 1, 0.05, 200);
 
   scene.add(new THREE.HemisphereLight(0xfff3eb, 0xd2b1b7, 1.52));
-  const key = new THREE.DirectionalLight(0xffead1, 2.05);
+  const key = new THREE.DirectionalLight(0xffeddc, 2.18);
   const lightAt = (centre: THREE.Vector3) => {
     key.target.position.copy(centre);
     key.position.set(5, 9, 4).add(centre);
@@ -79,11 +80,12 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   key.shadow.normalBias = 0.005;
   key.shadow.radius = 4;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xffd5a6, 1.8);
+  const rim = new THREE.DirectionalLight(0xffdfbc, 2.15);
   rim.position.set(-5, 3, -8);
   const fill = new THREE.DirectionalLight(0xb2cbff, 1.15);
   fill.position.set(-7, 4, 6);
-  scene.add(rim, fill, ballroom(room));
+  const { hall, walls, curtains } = ballroom(room);
+  scene.add(rim, fill, hall);
 
   const border = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(room.width, 0.001, room.depth)),
@@ -91,7 +93,15 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   );
   border.position.y = 0.003;
   scene.add(border);
-  scene.add(lodArrows(room));
+  const arrows = lodArrows(room);
+  scene.add(arrows);
+  const background = scene.background;
+  const studio = new THREE.Color(0xa6a0a3);
+  const setStudio = (enabled: boolean) => {
+    curtains.visible = enabled;
+    walls.visible = border.visible = arrows.visible = !enabled;
+    scene.background = enabled ? studio : background;
+  };
 
   const footprints = new THREE.Group();
   scene.add(footprints);
@@ -109,7 +119,7 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   new ResizeObserver(resize).observe(container);
   resize();
 
-  return { renderer, scene, camera, footprints, resize, lightAt };
+  return { renderer, scene, camera, footprints, resize, lightAt, setStudio };
 }
 
 const printGeo = (() => {

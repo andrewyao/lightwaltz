@@ -2,6 +2,17 @@ import * as THREE from 'three';
 import { LADY, MAN, TOE_HEIGHT, WAIST_HEIGHT, type Skeleton } from '../motion/pose';
 
 export const fabric = (color: number, roughness = 0.6) => new THREE.MeshStandardMaterial({ color, roughness });
+// A small repeating twill softens highlights on tailored fabric at close range.
+const twill = new THREE.DataTexture(new Uint8Array([
+  255,255,255,255, 239,239,239,255,
+  239,239,239,255, 255,255,255,255,
+]), 2, 2);
+twill.wrapS = twill.wrapT = THREE.RepeatWrapping;
+twill.generateMipmaps = true;
+twill.minFilter = THREE.LinearMipMapLinearFilter;
+twill.magFilter = THREE.LinearFilter;
+twill.needsUpdate = true;
+
 const sphere = new THREE.SphereGeometry(1, 24, 16);
 
 
@@ -48,7 +59,7 @@ export function loft(rings: Ring[], dress = false) {
       if (row > 0) {
         const j = row * n + i, next = row * n + (i + 1) % n;
         const panel = Math.min(i, n - i - 1);
-        const strap = Math.abs(panel - 15.5) < 7;
+        const strap = Math.abs(panel - 15.5) < 8;
         const material = dress ? (row === 3 || row === 9 ? 2 : row > 9 && !strap ? 1 : 0)
           : 0;
         triangles[material]!.push(j - n, next - n, j, j, next - n, next);
@@ -67,13 +78,51 @@ export function loft(rings: Ring[], dress = false) {
   return geometry;
 }
 
+// Inset shirt, tie and satin lapels share the jacket’s spine deformation.
+// Widths are measured from the centre seam at each chest ring.
+function dressFront(shape: THREE.BufferGeometry) {
+  const surface = shape.getAttribute('position');
+  const vertices = Array.from(surface.array);
+  const indices = Array.from(shape.getIndex()!.array);
+  function panel(material: number, rows: [number, number, number][], lift: number) {
+    const start = indices.length;
+    for (const sign of [-1, 1]) {
+      rows.forEach(([row, inner, outer], j) => {
+        const k = row * 64;
+        const radius = surface.getX(k + 16);
+        const depth = surface.getZ(k) - surface.getZ(k + 16);
+        for (let i = 0; i <= 6; i++) {
+          const x = sign * THREE.MathUtils.lerp(inner, outer, i / 6);
+          const z = surface.getZ(k + 16) + depth * Math.sqrt(1 - (x/radius)**2);
+          const v = vertices.length / 3;
+          vertices.push(x, surface.getY(k), z + lift);
+          if (i && j) {
+            const a = v - 8, b = sign > 0 ? v - 7 : v - 1, c = sign > 0 ? v - 1 : v - 7;
+            indices.push(a,b,v, a,v,c);
+          }
+        }
+      });
+    }
+    shape.addGroup(start, indices.length - start, material);
+  }
+  panel(1, [[7,0,.002],[8,0,.027],[9,0,.045],[10,0,.055],[11,0,.064],
+    [12,0,.072],[13,0,.074],[14,0,.066],[15,0,.06]], .002);
+  panel(2, [[6,0,.002],[7,.001,.046],[8,.026,.086],[9,.044,.113],[10,.054,.125],
+    [11,.063,.131],[11,.064,.108],[12,.071,.129],[13,.073,.109],[14,.065,.085]], .004);
+  panel(3, [[7,0,.001],[8,0,.019],[9,0,.017],[10,0,.014],[11,0,.012],
+    [12,0,.011],[13,0,.019],[14,0,.015]], .006);
+  shape.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  shape.setIndex(indices);
+  shape.deleteAttribute('normal');
+}
+
 export class Bodice extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
   private readonly rest: THREE.BufferAttribute;
   private readonly height: number;
 
-  constructor(man: boolean, material: THREE.Material, skin: THREE.Material) {
+  constructor(man: boolean, material: THREE.Material, skin: THREE.Material, linen?: THREE.Material) {
     const shape = loft(man ? [
-      [-.044,.186,.133,-.005],[-.029,.186,.133,-.005],[.023,.18,.127],
+      [linen ? -.125 : -.044,.19,.138,-.005],[linen ? -.09 : -.029,.19,.138,-.005],[.023,.18,.127],
       [.055,.169,.118],[.078,.175,.12,.002],[.093,.168,.117],[.15,.158,.112],
       [.24,.17,.119,.004],[.315,.193,.131,.016],[.367,.209,.134,.023],
       [.401,.217,.126,.02],[.435,.222,.112,.012],[.464,.212,.093,.006],
@@ -84,11 +133,20 @@ export class Bodice extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
       [.312,.159,.127,.013],[.329,.162,.119,.011],[.35,.164,.102,.008],
       [.365,.17,.092,.004],[.39,.181,.081],[.409,.172,.072],[.425,.125,.062],[.441,.044,.042],
     ], !man);
-    super(shape, [material, skin, fabric(0x622039, .69)]);
+    if (linen) dressFront(shape);
+    super(shape, linen ? [material, linen, fabric(0x343443, .38), fabric(0x181625, .43)]
+      : [material, skin, fabric(0x622039, .69)]);
     this.height = man ? MAN.torso : LADY.torso;
     // Match the pattern's shoulder seam to the anatomical shoulder.
     if (!man) shape.scale(1, this.height / .39, 1);
     this.rest = shape.getAttribute('position').clone();
+    const uv = [];
+    for (let i = 0; i < this.rest.count; i++) {
+      const x = this.rest.getX(i), y = this.rest.getY(i), z = this.rest.getZ(i);
+      uv.push(180 * (x + z * .6), 180 * (y + .28 * x));
+    }
+    shape.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    if (material instanceof THREE.MeshStandardMaterial) material.map = twill;
   }
 
   fit(s: Skeleton) {
@@ -138,7 +196,9 @@ export class Bodice extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
 const pleats = 128;
 const rows = 28;
 export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
-  constructor(color: number) {
+  private readonly lining?: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+
+  constructor(color: number, competition = false) {
     const g = new THREE.BufferGeometry();
     const indices = [];
     for (let r = 1; r <= rows; r++) {
@@ -149,19 +209,27 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
     }
     g.setIndex(indices);
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((rows + 1) * pleats * 3), 3));
-    const silk = fabric(color, .75);
+    const silk = fabric(color, competition ? .52 : .75);
     silk.side = THREE.DoubleSide;
     const chiffon = silk.clone();
     chiffon.transparent = true;
-    chiffon.opacity = .63;
+    chiffon.opacity = competition ? .46 : .63;
     chiffon.depthWrite = false;
-    const trim = fabric(0x622039, .69);
+    const trim = fabric(competition ? 0x7a102a : 0x622039, .59);
     trim.side = THREE.DoubleSide;
     g.addGroup(0, 21 * pleats * 6, 0);
     g.addGroup(21 * pleats * 6, 6 * pleats * 6, 1);
     g.addGroup(27 * pleats * 6, pleats * 6, 2);
     super(g, [silk, chiffon, trim]);
     this.frustumCulled = false;
+    if (competition) {
+      const lining = g.clone();
+      lining.clearGroups();
+      lining.setDrawRange(0, 26 * pleats * 6);
+      this.lining = new THREE.Mesh(lining, fabric(0x85112d, .72));
+      this.lining.frustumCulled = false;
+      this.add(this.lining);
+    }
   }
 
   fit(s: Skeleton, previous: Skeleton, partner: Skeleton) {
@@ -170,6 +238,8 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
     const lag = previous.pelvis.clone().sub(s.pelvis).setY(0).clampLength(0, .3);
     const axis = s.lHip.clone().sub(s.rHip).normalize();
     const past = previous.lHip.clone().sub(previous.rHip).normalize();
+    const turn = Math.min(1, axis.distanceTo(past));
+    const lining = this.lining?.geometry.getAttribute('position');
     const left = new THREE.Vector3(), right = new THREE.Vector3();
     const legAt = (out: THREE.Vector3, s: Skeleton, side: 'l' | 'r', y: number) => {
       const knee = s[`${side}Knee`];
@@ -182,7 +252,10 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
     const toward = s.pelvis.clone().sub(partner.pelvis).setY(0).normalize();
     const advance = (side: 'l' | 'r') => {
       const travel = partner[`${side}Knee`].clone().sub(partner[`${side}Hip`]);
-      return THREE.MathUtils.smoothstep(travel.dot(toward), .18, .34);
+      // His inside knee can already be under the gown before a long stride.
+      const distance = partner[`${side}Knee`].clone().sub(s.pelvis).setY(0).length();
+      return Math.max(1 - THREE.MathUtils.smoothstep(distance, .11, .21),
+        THREE.MathUtils.smoothstep(travel.dot(toward), .21, .34));
     };
     const obstacles = [
       { point: near, side: 'r', weight: advance('r') },
@@ -203,33 +276,60 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
       const centre = left.clone().lerp(right, .5).addScaledVector(lag, .42 * flare);
       const half = left.clone().sub(right).multiplyScalar(.5);
       const x = axis.clone().lerp(past, .76 * flare).normalize();
-      const hip = THREE.MathUtils.smoothstep(t, 0, .18);
-      const radius = .101 + hip * .034 + .151 * flare;
+      const hip = THREE.MathUtils.smoothstep(t, 0, .32);
+      const radius = .101 + hip * .016 + .17 * flare;
       const waist = 1 - THREE.MathUtils.smoothstep(t, 0, .15);
       centre.addScaledVector(s.waist.clone().sub(s.pelvis).setY(0), waist * h / WAIST_HEIGHT);
+      const planes = obstacles.map(({ point: knee, weight }) => {
+        // Project onto the line between her legs to allow for wide strides.
+        const u = THREE.MathUtils.clamp(((knee.x - centre.x) * half.x + (knee.z - centre.z) * half.z)
+          / Math.max(.001, half.lengthSq()), -1, 1);
+        const nx = centre.x + u * half.x - knee.x, nz = centre.z + u * half.z - knee.z;
+        const distance = Math.max(.001, Math.hypot(nx, nz));
+        const influence = THREE.MathUtils.smoothstep(distance, .08, .195)
+          * (1 - weight) * THREE.MathUtils.smoothstep(t, .59, .76);
+        return { knee, nx: nx / distance, nz: nz / distance, influence };
+      });
       for (let i = 0; i < pleats; i++) {
         const a = i * 2 * Math.PI / pleats;
         const dx = x.x * Math.sin(a) - x.z * Math.cos(a);
         const dz = x.z * Math.sin(a) + x.x * Math.cos(a);
         const fold = Math.cos(14 * a + Math.sin(5 * a) + .9 * t) + .35 * Math.sin(9 * a - t);
-        const r = radius + .046 * flare * fold;
-        const spread = (.43 + .57 * hip) * Math.tanh((dx * half.x + dz * half.z) / .064);
+        const ruffle = THREE.MathUtils.smoothstep(t, .84, 1) * Math.sin(31*a + .7*Math.sin(7*a));
+        const r = radius + flare * (.046 * fold + .088 * turn) + .012 * ruffle;
+        const spread = (.43 + .4 * hip) * Math.tanh((dx * half.x + dz * half.z) / .064);
         const hem = flare * (.042 * Math.cos(a) + .017 * fold + .32 * (lag.x * dx + lag.z * dz));
         let px = centre.x + dx * r + half.x * spread;
         let pz = centre.z + dz * r + half.z * spread;
         // Where his knee passes between her legs the skirt drapes over
         // it. Blend out as it retreats so the hem can follow her turn.
         for (const { point: knee, weight } of obstacles) {
-          const ax = px - knee.x, az = pz - knee.z;
           const nx = centre.x - knee.x, nz = centre.z - knee.z;
-          const push = Math.max(0, .125 - Math.hypot(ax, az)) / Math.max(.001, Math.hypot(nx, nz));
+          const push = Math.max(0, .13 - Math.hypot(px - knee.x, pz - knee.z)) / Math.max(.001, Math.hypot(nx, nz));
           const gap = (knee.x - px) * dx + (knee.z - pz) * dz + r + .018;
-          const wrap = weight * hip * THREE.MathUtils.smoothstep(gap, -.045, .085);
+          const wrap = weight * THREE.MathUtils.smoothstep(t, .16, .59) * THREE.MathUtils.smoothstep(gap, -.045, .085);
           px = THREE.MathUtils.lerp(px + nx * push, knee.x + dx * (r + .018), wrap);
           pz = THREE.MathUtils.lerp(pz + nz * push, knee.z + dz * (r + .018), wrap);
         }
-        pos.setXYZ(row * pleats + i, px, h + hem, pz);
+        // Above the knee the cloth can wrap both legs. At the hem press
+        // the folds against the outer leg to keep them behind the shin.
+        for (const { knee, nx, nz, influence } of planes) {
+          const clearance = (px - knee.x) * nx + (pz - knee.z) * nz;
+          const depth = Math.max(0, .16 - clearance);
+          const push = influence * depth * depth / (depth + .048);
+          px += nx * push;
+          pz += nz * push;
+        }
+        const index = row * pleats + i;
+        pos.setXYZ(index, px, h + hem + .011 * ruffle, pz);
+        // A heavier inner layer follows the same leg constraints with smaller folds.
+        const inset = .004 + flare * (.018 + .009 * fold);
+        lining?.setXYZ(index, px - dx * inset, h + hem * .95, pz - dz * inset);
       }
+    }
+    if (lining && this.lining) {
+      lining.needsUpdate = true;
+      this.lining.geometry.computeVertexNormals();
     }
     pos.needsUpdate = true;
     this.geometry.computeVertexNormals();

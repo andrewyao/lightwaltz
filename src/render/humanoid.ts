@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LADY, MAN, type Skeleton } from '../motion/pose';
+import { joinedHands, LADY, MAN, type Skeleton } from '../motion/pose';
 import { ContactShadows } from './ballroom';
 import { Limb } from './limbs';
 import { handModel, headModel } from './portrait';
@@ -7,6 +7,9 @@ import { Bodice, fabric, loft, orient, oval, Overskirt, Shoe } from './tailoring
 
 export const PRACTICE_SHIRT = { top: 0x396083, legs: 0x191f2f, shoes: 0x100f14, skin: 0xcd9173, build: 'man' };
 export const PRACTICE_DRESS = { top: 0xab355a, legs: 0xb57b65, shoes: 0xc99062, skin: 0xeaac8e, build: 'lady' };
+
+export const DINNER_SUIT = { ...PRACTICE_SHIRT, top: 0x222332, legs: 0x1b1b27, shoes: 0x161421, competition: true };
+export const BALL_GOWN = { ...PRACTICE_DRESS, top: 0xa51432, shoes: 0xe4b982, competition: true };
 
 const up = new THREE.Vector3(0, 1, 0);
 
@@ -24,14 +27,16 @@ export class Humanoid extends THREE.Group {
   private readonly man: boolean;
   private readonly shadows = new ContactShadows();
 
-  constructor(outfit: typeof PRACTICE_SHIRT) {
+  constructor(outfit: typeof PRACTICE_SHIRT & { competition?: boolean }) {
     super();
     const man = this.man = outfit.build === 'man';
-    const top = fabric(outfit.top, 0.81);
+    const formal = outfit.competition;
+    const top = fabric(outfit.top, formal ? (man ? .71 : .49) : .81);
+    const linen = formal && man ? fabric(0xfff8ef, .76) : undefined;
     const legs = fabric(outfit.legs, 0.73);
     const skin = fabric(outfit.skin, 0.68);
-    const shoes = fabric(outfit.shoes, man ? 0.24 : 0.4);
-    this.torso = new Bodice(man, top, skin);
+    const shoes = fabric(outfit.shoes, man ? .2 : .36);
+    this.torso = new Bodice(man, top, skin, linen);
     this.portrait = headModel(man);
     this.head = this.portrait.head;
     this.shoes = [new Shoe(man, shoes), new Shoe(man, shoes)];
@@ -42,19 +47,27 @@ export class Humanoid extends THREE.Group {
     const neck = new THREE.Mesh(loft([
       [0,.101,.079],[.04,.078,.066],[.072,.061,.056],[.11,.051,.05],[.145,.05,.051],[.18,.054,.056,-.006],[.21,.056,.063,-.013],
     ]), skin);
-    if (!man) neck.scale.set(.83,.96,.84);
+    if (!man) neck.scale.set(.81,.98,.82);
+    if (linen) {
+      this.collar.add(new THREE.Mesh(loft([
+        [.032,.096,.092],[.055,.088,.087],[.086,.068,.068],[.087,.056,.055],
+      ]), linen));
+    }
     this.collar.add(neck);
     if (!man) {
-      this.skirt = new Overskirt(outfit.top);
+      this.skirt = new Overskirt(outfit.top, formal);
       this.add(this.skirt);
     }
     for (let i = 0; i < 2; i++) {
-      this.arms.push(new Limb(man, false, skin, top));
-      this.legs.push(new Limb(man, true, legs));
+      this.arms.push(new Limb(man, false, linen ?? skin, top, formal));
+      this.legs.push(new Limb(man, true, legs, undefined, formal));
     }
     this.add(this.shadows, ...this.arms, ...this.legs);
     this.traverse(o => {
-      if (o instanceof THREE.Mesh && !(o.material as THREE.Material).transparent) o.castShadow = true;
+      if (o instanceof THREE.Mesh && !o.material.transparent) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
     });
   }
 
@@ -74,6 +87,7 @@ export class Humanoid extends THREE.Group {
     orient(this.head, headLeft, face.clone().cross(headLeft));
 
     const leader = this.man ? s : partner;
+    const clasp = joinedHands(leader);
     const verticalFrame = leader.chest.clone().sub(leader.pelvis).normalize();
     const forward = leader.lShoulder.clone().sub(leader.rShoulder).cross(verticalFrame).normalize();
     for (const [i, side] of (['l', 'r'] as const).entries()) {
@@ -83,18 +97,8 @@ export class Humanoid extends THREE.Group {
       // the other contacts fingers follow the partner's back or sleeve.
       const joined = (i === 0) === this.man;
       if (joined) {
-        // Anchor both hands to his wrist so the clasp stays closed as
-        // the angle of his forearm changes.
-        hand.position.copy(leader.lHand).add(leader.lElbow.clone().sub(leader.lHand).setLength(.081));
-        if (this.man) {
-          orient(hand, forward, verticalFrame.clone().addScaledVector(forward, .345));
-        } else {
-          // Her fingers lie across his palm. Her thumb points up between
-          // his thumb and index finger, with her wrist at the inside edge.
-          const across = leader.lShoulder.clone().sub(leader.rShoulder).normalize();
-          hand.position.addScaledVector(across, -.063).addScaledVector(forward, .076).addScaledVector(verticalFrame, .068);
-          orient(hand, forward, across);
-        }
+        hand.position.copy(this.man ? clasp.his : clasp.hers);
+        orient(hand, clasp.front, this.man ? clasp.palm : clasp.rise);
       } else if (this.man) {
         hand.position.copy(grip).addScaledVector(grip.clone().sub(elbow).normalize(), -.066);
         const fingers = partner.rShoulder.clone().sub(partner.lShoulder).addScaledVector(forward, .062);

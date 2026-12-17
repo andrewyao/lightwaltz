@@ -28,21 +28,41 @@ export class CameraRig {
     this.controls.screenSpacePanning = true;
   }
 
-  reset(subject: Subject): void {
+  private demo = false;
+  private aspect = 1;
+
+  private distance(aspect = this.camera.aspect) {
+    return this.demo ? Math.max(5.3, 4.5 / aspect) : 3.12;
+  }
+
+  reset(subject: Subject, demo = false): void {
+    this.demo = demo;
+    this.aspect = this.camera.aspect;
+    this.camera.fov = demo ? 27 : 45;
+    this.camera.updateProjectionMatrix();
     const c = subject.centre;
     this.controls.target.copy(c).setY(0.96);
     // Show the clasp and the supporting forearm on opposite sides.
-    const side = subject.heading + 0.12;
-    this.camera.position.copy(c).add(new THREE.Vector3(Math.cos(side) * 3.12, 1.32, -Math.sin(side) * 3.12));
+    const side = subject.heading + (demo ? Math.PI / 2 : .12);
+    const distance = this.distance();
+    this.camera.position.copy(c).add(new THREE.Vector3(Math.cos(side) * distance, 1.32, -Math.sin(side) * distance));
     this.lastCentre.copy(c);
     this.controls.update();
   }
 
-  update(subject: Subject): void {
+  update(subject: Subject, dt: number): void {
+    if (this.demo && this.aspect !== this.camera.aspect) {
+      const previous = this.distance(this.aspect);
+      const target = this.controls.target;
+      this.camera.position.sub(target).multiplyScalar(this.distance() / previous).add(target);
+      this.aspect = this.camera.aspect;
+    }
     const delta = subject.centre.clone().sub(this.lastCentre);
+    // Only filter small movements during playback. Snap to seeks and routine changes.
+    if (this.demo && dt && delta.lengthSq() < .25) delta.multiplyScalar(1 - Math.exp(-11 * dt));
     this.camera.position.add(delta);
     this.controls.target.add(delta);
-    this.lastCentre.copy(subject.centre);
+    this.lastCentre.add(delta);
     this.controls.update();
   }
 }

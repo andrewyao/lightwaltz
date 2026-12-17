@@ -4,7 +4,7 @@ import { FIGURES } from '../data/figures';
 import { generateRoutine, routineTimeline } from '../model/routine';
 import { LEVELS } from '../model/types';
 import { buildTimeline, eventAt } from './choreography';
-import { JOINTS, LADY, lowering, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from './pose';
+import { joinedHands, JOINTS, LADY, lowering, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from './pose';
 import { frames, transferBeat } from './swing';
 
 const timeline = routineTimeline(generateRoutine({ seed: 3, bars: 48, levels: LEVELS }));
@@ -118,6 +118,26 @@ describe('pose', () => {
       expect(l.dot(up)).toBeLessThanOrEqual(0);
       expect(l.dot(left)).toBeGreaterThan(0.18);
       expect(r.dot(left)).toBeLessThan(-0.18);
+    }
+  });
+
+  it('keeps the follower’s right arm open with a rising forearm to the rendered wrist', () => {
+    for (const figure of FIGURES) {
+      const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);
+      for (let beat = 0; beat <= tl.beats; beat += .125) {
+        const { man, lady } = poseCouple(tl, beat)!;
+        const where = `${figure.id} at ${beat}`;
+        const grip = joinedHands(man);
+        const across = man.lShoulder.clone().sub(man.rShoulder).normalize();
+        const upper = lady.rElbow.clone().sub(lady.rShoulder);
+        const lower = grip.hers.clone().sub(lady.rElbow);
+        expect(upper.length(), where).toBeCloseTo(LADY.upperArm, 6);
+        expect(lower.length(), where).toBeCloseTo(LADY.forearm - .055, 6);
+        expect(upper.dot(across), where).toBeGreaterThan(.16);
+        expect(lower.y, where).toBeGreaterThan(.08);
+        expect(upper.angleTo(lower), where).toBeGreaterThan(Math.PI / 8);
+        expect(lower.angleTo(grip.rise), where).toBeLessThan(Math.PI / 3);
+      }
     }
   });
 
