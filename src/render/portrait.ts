@@ -28,20 +28,38 @@ function clasp(source: THREE.BufferGeometry, man: boolean) {
   for (let i = 0; i < vertices.count; i++) {
     const x = vertices.getX(i) / scale, y = vertices.getY(i) / scale, z = vertices.getZ(i) / scale;
     const thumb = THREE.MathUtils.smoothstep(z, .039, .053);
-    const knuckle = (man ? .084 : .087) - .27 * Math.max(0, -z);
+    const knuckle = (man ? .086 : .080) - .27 * Math.max(0, -z);
     const distance = Math.max(0, y - knuckle);
-    const radius = man ? .024 : .023;
+    const radius = man ? .022 : .026;
     const angle = distance / radius;
     const centre = .01 + .14 * Math.max(0, -z);
     // The relaxed mesh already has a little flexion at the fingertips.
     const depth = x - centre - distance * (.24 + distance * 3.5);
     const curl = distance > 0 ? 1 - thumb : 0;
+    const ease = man ? 0 : .036 * THREE.MathUtils.smoothstep(y, .026, .106);
     const opposition = thumb * THREE.MathUtils.smoothstep(y, .032, .084);
     vertices.setXYZ(i,
-      scale * (THREE.MathUtils.lerp(x, centre + radius - (radius - depth) * Math.cos(angle), curl) - opposition * (man ? .013 : .020)),
-      scale * (THREE.MathUtils.lerp(y, knuckle + (radius - depth) * Math.sin(angle), curl) - opposition * (man ? 0 : .012)),
-      scale * z * (1 - .24 * THREE.MathUtils.smoothstep(y, .066, .125) + (man ? .08 : -.12) * opposition),
+      scale * (THREE.MathUtils.lerp(x, centre + radius - (radius - depth) * Math.cos(angle), curl) - ease - opposition * (man ? -.011 : .011)),
+      scale * (ease * .29 + THREE.MathUtils.lerp(y, knuckle + (radius - depth) * Math.sin(angle), curl) - opposition * (man ? 0 : .012)),
+      scale * z * (1 - .38 * THREE.MathUtils.smoothstep(y, .066, .125) + (man ? -.23 : -.19) * opposition),
     );
+  }
+  shape.computeVertexNormals();
+  return shape;
+}
+
+// Bring the relaxed fingers together from their knuckles, retaining
+// each finger's thickness. Tuck the thumb along the index finger.
+function restingHand(source: THREE.BufferGeometry) {
+  const shape = source.clone();
+  const vertices = shape.getAttribute('position');
+  for (let i = 0; i < vertices.count; i++) {
+    const y = vertices.getY(i), z = vertices.getZ(i);
+    const close = THREE.MathUtils.smoothstep(y, .072, .15);
+    const thumb = THREE.MathUtils.smoothstep(z, .038, .055) * THREE.MathUtils.smoothstep(y, .025, .095);
+    const shift = z < -.032 ? .015 : z < -.01 ? .009 : z < .016 ? .001 : -.011;
+    vertices.setX(i, vertices.getX(i) - .023 * thumb - .008 * THREE.MathUtils.smoothstep(y, .112, .155));
+    vertices.setZ(i, z + close * shift - .024 * thumb);
   }
   shape.computeVertexNormals();
   return shape;
@@ -49,7 +67,7 @@ function clasp(source: THREE.BufferGeometry, man: boolean) {
 
 export function handModel(man: boolean, left: boolean) {
   const source = man ? hisHand : herHand;
-  const hand = new THREE.Mesh(man === left ? clasp(source, man) : source, complexion);
+  const hand = new THREE.Mesh(man === left ? clasp(source, man) : man ? restingHand(source) : source, complexion);
   if (!left) hand.scale.x = -1;
   hand.castShadow = true;
   return hand;

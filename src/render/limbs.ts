@@ -44,10 +44,16 @@ const wideLeg: Section[] = trousers.map(([t,w,d]) => {
   return [t, w + extra, d + extra];
 });
 const tights: Section[] = [
-  // The upper thigh stays inside the opaque part of the skirt.
   [0,.027,.039],[.5,.048,.056],[.72,.058,.072],
   [.9,.047,.054],[1,.046,.052],[1.1,.043,.046],[1.24,.045,.051,-.008],[1.36,.047,.056,-.014],
   [1.5,.043,.051,-.014],[1.75,.031,.035,-.006],[1.92,.026,.03],[2.03,.026,.03],
+];
+
+// Fitted dance shorts with a folded hem just above the kneecap.
+const shorts: Section[] = [
+  [0,.027,.039],[.2,.047,.056],[.45,.054,.066],[.68,.059,.072],
+  [.83,.053,.063],[.88,.054,.063],[.93,.053,.061],[.93,.047,.054],
+  ...tights.slice(4),
 ];
 
 const sides = 24;
@@ -56,9 +62,9 @@ const sides = 24;
 export class Limb extends THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]> {
   private readonly profile: Section[];
 
-  constructor(man: boolean, leg: boolean, material: THREE.Material, shirt?: THREE.Material, competition = false) {
-    super(new THREE.BufferGeometry(), shirt && man ? [shirt, material] : competition && shirt ? shirt : material);
-    if (leg) this.profile = man ? (competition ? wideLeg : trousers) : tights;
+  constructor(man: boolean, leg: boolean, material: THREE.Material, garment?: THREE.Material, competition = false) {
+    super(new THREE.BufferGeometry(), garment && (man || leg) ? [garment, material] : garment && competition ? garment : material);
+    if (leg) this.profile = man ? (competition ? wideLeg : trousers) : (garment ? shorts : tights);
     else if (competition) this.profile = man ? jacket : gownSleeve;
     else this.profile = man ? sleeve : arm;
     const indices = [];
@@ -79,8 +85,8 @@ export class Limb extends THREE.Mesh<THREE.BufferGeometry, THREE.Material | THRE
       }
       this.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     }
-    if (this.profile === sleeve || this.profile === jacket) {
-      const hem = (competition ? 13 : 8) * sides * 6;
+    if (this.profile === sleeve || this.profile === jacket || this.profile === shorts) {
+      const hem = (this.profile === shorts ? 7 : competition ? 13 : 8) * sides * 6;
       this.geometry.addGroup(0, hem, 0);
       this.geometry.addGroup(hem, indices.length - hem, 1);
     }

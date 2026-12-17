@@ -2,9 +2,9 @@
  * Poses both dancers at a beat of the timeline. Positions are in Three.js
  * world space: y is up, floor x is model x, floor z is minus model y.
  */
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { eventAt, type StepEvent, type Timeline } from './choreography';
-import { add, clamp, lerp, scale, smoothstep, sub, type Body, type Vec2 } from './geometry';
+import { add, clamp, EIGHTH, lerp, scale, smoothstep, sub, type Body, type Vec2 } from './geometry';
 import { frames, type DancerFrame, type FootState } from './swing';
 
 export const JOINTS = [
@@ -69,11 +69,11 @@ export interface Proportions {
   /** Constant sideways inclination to the dancer's left, radians. */
   leftTilt: number;
   /** Head turned to the dancer's left, radians. */
-  headTurn: number;
 }
 
-/** The leader's left elbow, at the joined hands, opens a little past square. */
-export const LEFT_ELBOW = (100 * Math.PI) / 180;
+/** Opening angles of the leader’s frame before fitting the cuffs. */
+export const LEFT_ELBOW = (116 * Math.PI) / 180;
+export const RIGHT_ELBOW = (110 * Math.PI) / 180;
 
 export const MAN: Proportions = {
   thigh: 0.47,
@@ -89,7 +89,6 @@ export const MAN: Proportions = {
   forearm: 0.345,
   lean: 0.055,
   leftTilt: 0,
-  headTurn: 0.46,
 };
 
 export const LADY: Proportions = {
@@ -98,15 +97,14 @@ export const LADY: Proportions = {
   ankle: 0.102,
   foot: 0.18,
   hipHalf: 0.085,
-  torso: 0.46,
+  torso: 0.48,
   neck: 0.1,
   head: 0.12,
   shoulderHalf: 0.17,
-  upperArm: 0.27,
-  forearm: 0.284,
-  lean: 0.49,
+  upperArm: 0.30,
+  forearm: 0.315,
+  lean: 0.57,
   leftTilt: 0.135,
-  headTurn: 1.01,
 };
 
 export const WAIST_HEIGHT = 0.14;
@@ -237,11 +235,11 @@ interface Stance {
 }
 
 /** The hips and where each foot will be placed, before the legs are solved. */
-function stance(f: DancerFrame, p: Proportions): Stance {
+function stance(f: DancerFrame, p: Proportions, travel: Vector3): Stance {
   const hipLeft = leftOf(f.body.heading);
   const leg = p.thigh + p.shin;
   const extension = 0.946 + 0.06 * f.rise - lowering(f.stride, leg) * f.compression;
-  const pelvis = toWorld(f.body.pos, p.ankle + leg * extension + 0.076 * f.rise);
+  const pelvis = toWorld(f.body.pos, p.ankle + leg * extension + 0.076 * f.rise).add(travel);
   const lHip = pelvis.clone().addScaledVector(hipLeft, p.hipHalf);
   const rHip = pelvis.clone().addScaledVector(hipLeft, -p.hipHalf);
   const target = (hip: Vector3, foot: FootState) => ({ ...footTargets(hip, foot, p, f.rise), mobility: PLANTED_MOBILITY + foot.swing ** 2 });
@@ -267,45 +265,51 @@ function core(f: DancerFrame, p: Proportions, st: Stance, leader?: Core): Core {
   const [lKnee, lAnkle, lToe] = legIK(lHip, st.L);
   const [rKnee, rAnkle, rToe] = legIK(rHip, st.R);
 
-  const shoulderRoll = f.sway * 0.27;
+  const shoulderRoll = f.sway * 0.37;
   const sway = shoulderRoll + p.leftTilt;
-  const lean = leader ? p.lean * (1 + 0.12 * f.rise) : p.lean;
+  // Lift from the ribcage as the feet rise so the neck can remain neutral.
+  const lean = leader ? p.lean * (1 - .13 * f.rise) : p.lean;
   const vertical = UP.clone().multiplyScalar(Math.cos(sway)).addScaledVector(left, Math.sin(sway));
   const incline = (angle: number) => vertical.clone().multiplyScalar(Math.cos(angle)).addScaledVector(forward, -Math.sin(angle));
   const spine = incline(lean);
   // Keep the man's waist over his hips. Open the chest above the waist
   // and carry the neck in the same line through lowering and rise.
   const waist = pelvis.clone().addScaledVector(vertical, WAIST_HEIGHT);
-  const headUp = incline(leader ? lean + 0.235 : lean);
   if (leader) {
     // Keep the follower's waist against the leader at her own height.
     // The open shape begins above this point, leaving both foot tracks intact.
     const axis = leader.waist.clone().sub(leader.pelvis).normalize();
-    const contact = leader.pelvis.clone().addScaledVector(axis, (pelvis.y + WAIST_HEIGHT - leader.pelvis.y) / axis.y);
-    const outward = pelvis.clone().sub(leader.pelvis).setY(0).setLength(0.198);
-    waist.copy(contact).add(outward);
-    // Extend diagonally to her left. In promenade the head and chest
-    // turn into the opening together.
     const closed = 1 - f.promenade;
-    spine.applyAxisAngle(UP, -0.24 * closed);
-    headUp.applyAxisAngle(UP, -0.52 * closed);
+    const front = leader.left.clone().cross(axis).normalize();
+    const contact = leader.pelvis.clone().addScaledVector(axis, (pelvis.y + WAIST_HEIGHT - leader.pelvis.y) / axis.y);
+    const outward = pelvis.clone().sub(leader.pelvis).setY(0).setLength(.198);
+    outward.lerp(front.clone().multiplyScalar(.201).addScaledVector(leader.left, -.074), closed);
+    waist.copy(contact).add(outward).setY(pelvis.y + WAIST_HEIGHT);
+    const extension = axis.clone().multiplyScalar(Math.cos(lean))
+      .addScaledVector(front, .79 * Math.sin(lean)).addScaledVector(leader.left, -.613 * Math.sin(lean));
+    extension.y = lerp(extension.y, spine.y, .6);
+    spine.lerp(extension, closed).normalize();
   }
   const chest = waist.clone().addScaledVector(spine, p.torso - WAIST_HEIGHT);
-  const neck = chest.clone().addScaledVector(headUp, p.neck);
-  const head = neck.clone().addScaledVector(headUp, p.head);
-  const gaze = p.headTurn - (p === LADY ? 1.38 * f.promenade : 0);
-  const sight = forwardOf(heading + gaze).setY(leader ? 0.24 - 0.18 * f.promenade : 0.12).normalize();
-  const headFront = head.clone().addScaledVector(sight, 0.12);
+  // Continue the ribcage axis through the neck and crown.
+  const neck = chest.clone().addScaledVector(spine, p.neck);
+  const head = neck.clone().addScaledVector(spine, p.head);
   // The frame follows the shared sway. Keep her extra leftward stretch
   // in the spine and neck so her supporting shoulder stays over his arm.
   left.multiplyScalar(Math.cos(shoulderRoll)).addScaledVector(UP, -Math.sin(shoulderRoll));
+  if (leader) {
+    const axis = leader.waist.clone().sub(leader.pelvis);
+    const toLeader = leader.chest.clone().sub(chest);
+    left.lerp(axis.cross(toLeader).normalize(), 1 - f.promenade).normalize();
+  }
+  // Turn toward her left about the spine, preserving the long neck line.
+  const sight = leader
+    ? left.clone().cross(spine).normalize().applyAxisAngle(spine, Math.PI / 12)
+    : forwardOf(heading + .46).setY(.12).normalize();
+  const headFront = head.clone().addScaledVector(sight, .12);
   const lShoulder = chest.clone().addScaledVector(left, p.shoulderHalf);
   const rShoulder = chest.clone().addScaledVector(left, -p.shoulderHalf);
   return { pelvis, waist, chest, neck, head, headFront, lShoulder, rShoulder, lHip, rHip, lKnee, rKnee, lAnkle, rAnkle, lToe, rToe, left };
-}
-
-function arm(shoulder: Vector3, target: Vector3, p: Proportions, pole: Vector3): [Vector3, Vector3] {
-  return twoBone(shoulder, target, p.upperArm, p.forearm, pole);
 }
 
 export interface CouplePose {
@@ -380,34 +384,47 @@ function separateFeet(man: Stance, lady: Stance) {
 export function joinedHands(leader: Pick<Skeleton, 'lHand' | 'lElbow' | 'lShoulder' | 'rShoulder' | 'chest' | 'pelvis'>) {
   const up = leader.chest.clone().sub(leader.pelvis).normalize();
   const left = leader.lShoulder.clone().sub(leader.rShoulder).normalize();
-  const front = left.clone().cross(up).normalize();
-  const wrist = leader.lHand.clone().addScaledVector(leader.lElbow.clone().sub(leader.lHand).normalize(), .081);
-  const hers = wrist.addScaledVector(up, .031).addScaledVector(left, -.082).addScaledVector(front, .058);
-  // Palm to palm with crossed hands: his fingers reach outward with the
-  // thumb up, hers rise across his palm and hook over his index finger.
-  const rise = up.clone().applyAxisAngle(front, -.4);
-  const palm = up.clone().applyAxisAngle(front, -.9);
-  const his = hers.clone().addScaledVector(rise, .056).addScaledVector(front, -.058).addScaledVector(palm, -.068);
-  return { his, hers, front, rise, palm: palm.addScaledVector(front, .16) };
+  const forward = left.clone().cross(up).normalize();
+  const forearm = leader.lHand.clone().sub(leader.lElbow).normalize();
+  // Keep the actual cuff on the 116 degree forearm ray. Build the
+  // clasp from the leader's wrist out to the two meeting palms.
+  const his = leader.lHand.clone().addScaledVector(forearm, -.081);
+  const front = forward.multiplyScalar(.25).addScaledVector(left, -.94).normalize();
+  const fingers = forearm.clone().addScaledVector(front, -forearm.dot(front)).normalize();
+  const rise = fingers.clone().applyAxisAngle(front, .81);
+  const hers = his.clone().addScaledVector(fingers, .058).addScaledVector(front, .072).addScaledVector(rise, -.052);
+  return { his, hers, front, rise: rise.addScaledVector(front, -.48).normalize(), palm: fingers.addScaledVector(front, .08).normalize() };
 }
 
 // The possible elbow positions form a circle about the shoulder–wrist axis.
 // Select its outward arc at a gentle lift above her shoulder.
-function joinedElbow(shoulder: Vector3, wrist: Vector3, hisElbow: Vector3, front: Vector3) {
+function followerElbow(shoulder: Vector3, wrist: Vector3, height: number, pole: Vector3, lower: number) {
   const axis = wrist.clone().sub(shoulder);
   const reach = axis.length();
   axis.normalize();
-  // The original forearm length runs to the grip, 55 mm beyond the wrist.
-  const upper = LADY.upperArm, lower = LADY.forearm - .055;
+  const upper = LADY.upperArm;
   const along = clamp((reach * reach + upper * upper - lower * lower) / (2 * reach), 0, upper);
   const centre = shoulder.clone().addScaledVector(axis, along);
   const radius = Math.sqrt(Math.max(0, upper * upper - along * along));
   const vertical = UP.clone().addScaledVector(axis, -axis.y).normalize();
   const outward = axis.clone().cross(vertical);
-  if (outward.dot(front) < 0) outward.negate();
-  const height = Math.max(shoulder.y + .035, hisElbow.y + .045);
+  if (outward.dot(pole) < 0) outward.negate();
   const lift = clamp((height - centre.y) / Math.max(.001, vertical.y), -radius, radius);
   return centre.addScaledVector(vertical, lift).addScaledVector(outward, Math.sqrt(Math.max(0, radius * radius - lift * lift)));
+}
+
+// Look along the shared promenade step, including during the whisk
+// into it and the turn out. A crossing foot can move against this line.
+function promenadeDirection(timeline: Timeline, i: number, heading: number) {
+  const step = [timeline.events[i], timeline.events[i + 1], timeline.events[i - 1]]
+    .find(e => e?.positionFrom === 'promenade' && e.positionTo === 'promenade');
+  if (step) {
+    const travel = add(sub(step.man.bodyTo.pos, step.man.bodyFrom.pos),
+      sub(step.lady.bodyTo.pos, step.lady.bodyFrom.pos));
+    if (Math.hypot(travel.x, travel.y) > .001) return toWorld(travel).normalize();
+  }
+  // A standalone figure can end in promenade before the next drive.
+  return forwardOf(heading + EIGHTH);
 }
 
 export function poseCouple(timeline: Timeline, t: number): CouplePose | undefined {
@@ -416,22 +433,35 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
   const ev = timeline.events[i]!;
   const u = clamp((t - ev.t0) / (ev.t1 - ev.t0), 0, 1);
   const f = frames(timeline, i, u);
-  const manStance = stance(f.man, MAN);
-  const ladyStance = stance(f.lady, LADY);
+  // Carry both hips into the sway before solving the legs against the floor.
+  const travel = leftOf(f.man.body.heading + f.man.twist).multiplyScalar(.035 * f.man.sway);
+  const manStance = stance(f.man, MAN, travel);
+  const ladyStance = stance(f.lady, LADY, travel);
   separateFeet(manStance, ladyStance);
   const m = core(f.man, MAN, manStance);
   const l = core(f.lady, LADY, ladyStance, m);
 
-  // Fixed arm vectors in the leader's chest frame. Project each forearm
-  // perpendicular to its upper arm once, so sway cannot open either elbow.
+  if (f.man.promenade > 0) {
+    const direction = promenadeDirection(timeline, i, f.man.body.heading).setY(.12).normalize();
+    // Interpolate the angle so a large turn does not snap halfway.
+    const rotation = new Quaternion();
+    for (const dancer of [m, l]) {
+      const gaze = dancer.headFront.clone().sub(dancer.head).normalize();
+      rotation.setFromUnitVectors(gaze, direction).slerp(new Quaternion(), 1 - f.man.promenade);
+      dancer.headFront.copy(dancer.head).addScaledVector(gaze.applyQuaternion(rotation), .12);
+    }
+  }
+
+  // Fixed arm vectors in the leader's chest frame. Resolve each forearm
+  // in its bend plane so the frame follows the shared sway.
   const up = m.chest.clone().sub(m.pelvis).normalize();
   const front = m.left.clone().cross(up).normalize();
   const local = (x: number, y: number, z: number) =>
     m.left.clone().multiplyScalar(x).addScaledVector(up, y).addScaledVector(front, z);
   // Keep both elbows just under the shoulder line, including during sway.
-  const elbowDrop = 0.04;
+  const elbowDrop = 0.012;
   // `angle` is the inside angle of the elbow.
-  const frameArm = (shoulder: Vector3, side: 1 | -1, forward: number, lower: Vector3, angle = Math.PI / 2) => {
+  const frameArm = (shoulder: Vector3, side: 1 | -1, forward: number, lower: Vector3, angle: number) => {
     const width = Math.sqrt(MAN.upperArm ** 2 - elbowDrop ** 2 - forward ** 2);
     const upper = local(side * width, -elbowDrop, forward).normalize();
     lower.addScaledVector(upper, -upper.dot(lower)).normalize();
@@ -439,13 +469,18 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
     const elbow = shoulder.clone().addScaledVector(upper, MAN.upperArm);
     return [elbow, elbow.clone().add(lower)] as const;
   };
-  const [mlElbow, mlHand] = frameArm(m.lShoulder, 1, 0.1, local(-0.06, 0.2, 0.29), LEFT_ELBOW);
-  const [mrElbow, mrHand] = frameArm(m.rShoulder, -1, 0.185, local(0.24, -0.17, 0.18));
+  const [mlElbow, mlHand] = frameArm(m.lShoulder, 1, 0.155, local(-0.06, 0.32, 0.29), LEFT_ELBOW);
+  const [mrElbow, mrHand] = frameArm(m.rShoulder, -1, 0.12, local(0.24, -0.245, 0.18), RIGHT_ELBOW);
   const grip = joinedHands({ ...m, lHand: mlHand, lElbow: mlElbow });
-  const lrElbow = joinedElbow(l.rShoulder, grip.hers, mlElbow, front);
+  const lift = Math.max(mlElbow.y + .045, Math.min(l.rShoulder.y + .035, grip.hers.y - .085));
+  const lrElbow = followerElbow(l.rShoulder, grip.hers, lift, front, LADY.forearm - .055);
   const lrHand = mlHand.clone();
   const onArm = m.rShoulder.clone().lerp(mrElbow, 0.425).addScaledVector(up, 0.078);
-  const [llElbow, llHand] = arm(l.lShoulder, onArm, LADY, l.lShoulder.clone().add(local(-0.3, 0.14, -0.08)));
+  // Keep the supporting upper arm level, lifting only far enough to
+  // clear his sleeve when the couple sways toward his right.
+  const llHand = onArm;
+  const level = Math.max(l.lShoulder.y, mrElbow.y + .055);
+  const llElbow = followerElbow(l.lShoulder, llHand, level, m.left.clone().negate(), LADY.forearm);
 
   const skeleton = (c: Core, le: Vector3, lh: Vector3, re: Vector3, rh: Vector3): Skeleton => ({
     pelvis: c.pelvis,

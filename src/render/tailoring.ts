@@ -55,7 +55,17 @@ export function loft(rings: Ring[], dress = false) {
         depth = THREE.MathUtils.lerp(low[2], high[2], u);
         offset = THREE.MathUtils.lerp(low[3] ?? 0, high[3] ?? 0, u);
       }
-      vertices.push((i > 32 ? -1 : 1) * Math.sin(a) * width, height, offset + Math.cos(a) * depth);
+      const x = (i > 32 ? -1 : 1) * Math.sin(a) * width;
+      let front = offset + Math.cos(a) * depth;
+      if (dress && Math.cos(a) > 0) {
+        // Shape the fabric over the ribcage. The neckline bridges the
+        // centre and the fullness tapers into the side seams.
+        const band = Math.exp(-(((height - .276) / (height < .276 ? .052 : .067)) ** 2));
+        const fullness = Math.exp(-(((x - .07) / .054) ** 2)) + Math.exp(-(((x + .07) / .054) ** 2));
+        const bridge = Math.exp(-((x / .039) ** 2));
+        front += band * (.036 * fullness - .009 * bridge) * THREE.MathUtils.smoothstep(Math.cos(a), 0, .65);
+      }
+      vertices.push(x, height, front);
       if (row > 0) {
         const j = row * n + i, next = row * n + (i + 1) % n;
         const panel = Math.min(i, n - i - 1);
@@ -191,6 +201,48 @@ export class Bodice extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
   }
 }
 
+// Each leg provides a contact point at the height of a skirt ring and
+// a guide for the cloth hanging from the thigh. Let an advancing knee
+// carry the fabric when it passes between the follower's legs.
+function skirtLeg(body: Skeleton, side: 'l' | 'r', origin: THREE.Vector3, toward?: THREE.Vector3) {
+  const { clamp, smoothstep } = THREE.MathUtils;
+  const hip = body[`${side}Hip`].clone().sub(origin);
+  const knee = body[`${side}Knee`].clone().sub(origin);
+  const thigh = knee.clone().sub(hip);
+  const shin = body[`${side}Ankle`].clone().sub(body[`${side}Knee`]);
+  const inside = toward ? smoothstep(thigh.dot(toward), .12, .27) : 1;
+  const outward = smoothstep(shin.x * knee.x + shin.z * knee.z, -.04, .04);
+  const lift = (toward ? .105 : .065) * Math.hypot(thigh.x, thigh.z) / thigh.length();
+  const guide = new THREE.Vector3(), contact = new THREE.Vector3();
+  function fit(y: number) {
+    const upper = Math.max(.001, -thigh.y), lower = Math.max(.001, -shin.y);
+    contact.copy(hip).addScaledVector(thigh, clamp((hip.y - y) / upper, 0, 1))
+      .addScaledVector(shin, clamp((knee.y - y) / lower, 0, 1));
+    // Start easing over the top of an oblique thigh before reaching
+    // its centreline. Hang vertically below a receding shin.
+    guide.copy(hip).addScaledVector(thigh, clamp((hip.y - y + lift) / upper, 0, 1))
+      .addScaledVector(shin, outward * clamp((knee.y - y + .022) / Math.max(.215, lower), 0, 1))
+      .multiplyScalar(inside);
+  }
+  return { fit, contact, guide, inside };
+}
+
+type SkirtLeg = ReturnType<typeof skirtLeg>;
+
+// Press the loose cloth away from an outside trouser leg, stopping
+// before it reaches either of the follower's legs.
+function contactPlane(leg: SkirtLeg, legs: SkirtLeg[]) {
+  const p = leg.contact, a = legs[0]!.guide, b = legs[1]!.guide;
+  const x = a.x - b.x, z = a.z - b.z;
+  const u = THREE.MathUtils.clamp(((p.x - b.x) * x + (p.z - b.z) * z) / Math.max(.0001, x*x + z*z), 0, 1);
+  const dx = p.x - b.x - x*u, dz = p.z - b.z - z*u;
+  const d = Math.max(.001, Math.hypot(dx, dz));
+  const nx = dx / d, nz = dz / d;
+  const limit = Math.max(p.x*nx + p.z*nz - .11, ...legs.map(({ guide }) => guide.x*nx + guide.z*nz + .115));
+  const strength = (1 - leg.inside) * THREE.MathUtils.smoothstep(d, .085, .215);
+  return { nx, nz, limit, strength };
+}
+
 // Each ring drapes over both legs at its height. The free fabric trails
 // an earlier pose on the timeline, so seeking and playback agree exactly.
 const pleats = 128;
@@ -213,10 +265,26 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
     silk.side = THREE.DoubleSide;
     const chiffon = silk.clone();
     chiffon.transparent = true;
-    chiffon.opacity = competition ? .46 : .63;
+    chiffon.opacity = competition ? .52 : .63;
     chiffon.depthWrite = false;
     const trim = fabric(competition ? 0x7a102a : 0x622039, .59);
     trim.side = THREE.DoubleSide;
+    if (competition) {
+      // Keep the waist dense and let the trouser silhouette show
+      // through progressively as the skirt opens below the hips.
+      const rgba = new Float32Array((rows + 1) * pleats * 4).fill(1);
+      for (let row = 0; row <= rows; row++) {
+        const alpha = 1 - .49 * THREE.MathUtils.smoothstep(row, 4, 15);
+        for (let i = 0; i < pleats; i++) rgba[(row * pleats + i) * 4 + 3] = alpha;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(rgba, 4));
+      for (const layer of [silk, chiffon, trim]) {
+        layer.vertexColors = true;
+        layer.transparent = true;
+        layer.depthWrite = false;
+        layer.side = THREE.FrontSide;
+      }
+    }
     g.addGroup(0, 21 * pleats * 6, 0);
     g.addGroup(21 * pleats * 6, 6 * pleats * 6, 1);
     g.addGroup(27 * pleats * 6, pleats * 6, 2);
@@ -226,7 +294,12 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
       const lining = g.clone();
       lining.clearGroups();
       lining.setDrawRange(0, 26 * pleats * 6);
-      this.lining = new THREE.Mesh(lining, fabric(0x85112d, .72));
+      const inner = fabric(0x85112d, .72);
+      inner.transparent = true;
+      inner.opacity = .29;
+      inner.depthWrite = false;
+      this.lining = new THREE.Mesh(lining, inner);
+      this.lining.renderOrder = -1;
       this.lining.frustumCulled = false;
       this.add(this.lining);
     }
@@ -236,95 +309,110 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
     this.position.copy(s.pelvis);
     const pos = this.geometry.getAttribute('position');
     const lag = previous.pelvis.clone().sub(s.pelvis).setY(0).clampLength(0, .3);
+    const { smoothstep, lerp } = THREE.MathUtils;
     const axis = s.lHip.clone().sub(s.rHip).normalize();
     const past = previous.lHip.clone().sub(previous.rHip).normalize();
-    const turn = Math.min(1, axis.distanceTo(past));
+    const twist = Math.atan2(axis.z * past.x - axis.x * past.z, axis.dot(past));
+    const turn = Math.min(1, Math.abs(twist));
     const lining = this.lining?.geometry.getAttribute('position');
-    const left = new THREE.Vector3(), right = new THREE.Vector3();
-    const legAt = (out: THREE.Vector3, s: Skeleton, side: 'l' | 'r', y: number) => {
-      const knee = s[`${side}Knee`];
-      const a = y > knee.y ? s[`${side}Hip`] : knee;
-      const b = y > knee.y ? knee : s[`${side}Ankle`];
-      out.copy(a).lerp(b, THREE.MathUtils.clamp((a.y - y) / Math.max(.001, a.y - b.y), 0, 1)).sub(this.position);
-    };
-    const near = new THREE.Vector3(), far = new THREE.Vector3();
-
+    const waist = s.waist.clone().sub(s.pelvis);
+    const stride = s.lAnkle.distanceTo(s.rAnkle);
+    const tension = smoothstep(stride, .25, 1.05);
+    const drop = Math.min(lining ? .79 : .69, s.pelvis.y - .13);
     const toward = s.pelvis.clone().sub(partner.pelvis).setY(0).normalize();
-    const advance = (side: 'l' | 'r') => {
-      const travel = partner[`${side}Knee`].clone().sub(partner[`${side}Hip`]);
-      // His inside knee can already be under the gown before a long stride.
-      const distance = partner[`${side}Knee`].clone().sub(s.pelvis).setY(0).length();
-      return Math.max(1 - THREE.MathUtils.smoothstep(distance, .11, .21),
-        THREE.MathUtils.smoothstep(travel.dot(toward), .21, .34));
-    };
-    const obstacles = [
-      { point: near, side: 'r', weight: advance('r') },
-      { point: far, side: 'l', weight: advance('l') },
-    ] as const;
+
+    const left = skirtLeg(s, 'l', s.pelvis);
+    const right = skirtLeg(s, 'r', s.pelvis);
+    const outer = [skirtLeg(partner, 'l', s.pelvis, toward), skirtLeg(partner, 'r', s.pelvis, toward)];
+    const legs = [left, right, ...outer];
+    const xs = new Float32Array(pleats + 1), zs = new Float32Array(pleats + 1);
+    const lengths = new Float32Array(pleats + 1);
     for (let row = 0; row <= rows; row++) {
       const t = row / rows, flare = t * t;
-      const drop = Math.min(.724, s.pelvis.y * .74);
-      const h = .09 - t * drop;
-      legAt(left, s, 'l', s.pelvis.y + h);
-      legAt(right, s, 'r', s.pelvis.y + h);
-      for (const { point, side, weight } of obstacles) {
-        // Allow for the top of the thigh when the knee is deeply flexed.
-        const y = s.pelvis.y + h;
-        const above = Math.max(0, y - partner[`${side}Knee`].y);
-        legAt(point, partner, side, y - weight * Math.min(.09, above));
-      }
-      const centre = left.clone().lerp(right, .5).addScaledVector(lag, .42 * flare);
-      const half = left.clone().sub(right).multiplyScalar(.5);
-      const x = axis.clone().lerp(past, .76 * flare).normalize();
-      const hip = THREE.MathUtils.smoothstep(t, 0, .32);
-      const radius = .101 + hip * .016 + .17 * flare;
-      const waist = 1 - THREE.MathUtils.smoothstep(t, 0, .15);
-      centre.addScaledVector(s.waist.clone().sub(s.pelvis).setY(0), waist * h / WAIST_HEIGHT);
-      const planes = obstacles.map(({ point: knee, weight }) => {
-        // Project onto the line between her legs to allow for wide strides.
-        const u = THREE.MathUtils.clamp(((knee.x - centre.x) * half.x + (knee.z - centre.z) * half.z)
-          / Math.max(.001, half.lengthSq()), -1, 1);
-        const nx = centre.x + u * half.x - knee.x, nz = centre.z + u * half.z - knee.z;
-        const distance = Math.max(.001, Math.hypot(nx, nz));
-        const influence = THREE.MathUtils.smoothstep(distance, .08, .195)
-          * (1 - weight) * THREE.MathUtils.smoothstep(t, .59, .76);
-        return { knee, nx: nx / distance, nz: nz / distance, influence };
-      });
-      for (let i = 0; i < pleats; i++) {
+      const h = .097 - t * drop;
+      const hip = smoothstep(.097 - h, 0, .155);
+      for (const leg of legs) leg.fit(h);
+      const planes = outer.map(leg => contactPlane(leg, legs));
+      const ease = smoothstep(t, .05, .65);
+      const swing = flare * (.15 + .095 * turn) * (1 - .65 * tension);
+      const width = .13 + .041 * hip + .038 * t + swing;
+      const depth = .097 + .021 * hip + .062 * t + swing;
+      const radius = .09 + .035 * ease + .064 * flare;
+      const softness = .03 + .026 * t;
+      const follow = (1 - hip) * h / WAIST_HEIGHT;
+      const trail = flare * .32 * (1 - tension);
+      const cx = waist.x * follow + lag.x * trail;
+      const cz = waist.z * follow + lag.z * trail;
+      for (let i = 0; i <= pleats; i++) {
         const a = i * 2 * Math.PI / pleats;
-        const dx = x.x * Math.sin(a) - x.z * Math.cos(a);
-        const dz = x.z * Math.sin(a) + x.x * Math.cos(a);
-        const fold = Math.cos(14 * a + Math.sin(5 * a) + .9 * t) + .35 * Math.sin(9 * a - t);
-        const ruffle = THREE.MathUtils.smoothstep(t, .84, 1) * Math.sin(31*a + .7*Math.sin(7*a));
-        const r = radius + flare * (.046 * fold + .088 * turn) + .012 * ruffle;
-        const spread = (.43 + .4 * hip) * Math.tanh((dx * half.x + dz * half.z) / .064);
-        const hem = flare * (.042 * Math.cos(a) + .017 * fold + .32 * (lag.x * dx + lag.z * dz));
-        let px = centre.x + dx * r + half.x * spread;
-        let pz = centre.z + dz * r + half.z * spread;
-        // Where his knee passes between her legs the skirt drapes over
-        // it. Blend out as it retreats so the hem can follow her turn.
-        for (const { point: knee, weight } of obstacles) {
-          const nx = centre.x - knee.x, nz = centre.z - knee.z;
-          const push = Math.max(0, .13 - Math.hypot(px - knee.x, pz - knee.z)) / Math.max(.001, Math.hypot(nx, nz));
-          const gap = (knee.x - px) * dx + (knee.z - pz) * dz + r + .018;
-          const wrap = weight * THREE.MathUtils.smoothstep(t, .16, .59) * THREE.MathUtils.smoothstep(gap, -.045, .085);
-          px = THREE.MathUtils.lerp(px + nx * push, knee.x + dx * (r + .018), wrap);
-          pz = THREE.MathUtils.lerp(pz + nz * push, knee.z + dz * (r + .018), wrap);
+        const angle = a + .63 * twist * flare;
+        const sin = Math.sin(angle), cos = Math.cos(angle);
+        const dx = axis.x * sin - axis.z * cos;
+        const dz = axis.z * sin + axis.x * cos;
+
+        // Blend the outermost contacts in each direction. The free
+        // skirt is an ellipse, with rounded extensions over each leg.
+        const ex = width * sin, ez = depth * cos;
+        const support = ex * sin + ez * cos;
+        let px = axis.x * ex - axis.z * ez, pz = axis.z * ex + axis.x * ez;
+        let sum = 1;
+        for (const { guide: p } of legs) {
+          const weight = hip * Math.exp((p.x * dx + p.z * dz + radius - support) / softness);
+          px += weight * (p.x + dx * radius);
+          pz += weight * (p.z + dz * radius);
+          sum += weight;
         }
-        // Above the knee the cloth can wrap both legs. At the hem press
-        // the folds against the outer leg to keep them behind the shin.
-        for (const { knee, nx, nz, influence } of planes) {
-          const clearance = (px - knee.x) * nx + (pz - knee.z) * nz;
-          const depth = Math.max(0, .16 - clearance);
-          const push = influence * depth * depth / (depth + .048);
-          px += nx * push;
-          pz += nz * push;
+        xs[i] = cx + px / sum;
+        zs[i] = cz + pz / sum;
+        if (i) lengths[i] = lengths[i-1]! + Math.hypot(xs[i]! - xs[i-1]!, zs[i]! - zs[i-1]!);
+      }
+
+      // Space the folds by distance around the cloth. On an extended
+      // step the sides take up much more fabric than the rounded ends.
+      // Distribute changes in arc length around the whole ring so
+      // a knee moving past the front seam can't drag all the folds.
+      const step = lengths[pleats]! / pleats;
+      let offset = 0;
+      for (let i = 0; i < pleats; i++) offset += (lengths[i]! - i * step) / pleats;
+      let j = 1;
+      for (let i = 0; i < pleats; i++) {
+        const distance = THREE.MathUtils.euclideanModulo(i * step + offset, lengths[pleats]!);
+        if (distance < lengths[j-1]!) j = 1;
+        while (lengths[j]! < distance) j++;
+        const length = lengths[j]! - lengths[j-1]!;
+        const u = (distance - lengths[j-1]!) / length;
+        const angle = (j - 1 + u) * 2 * Math.PI / pleats + .63 * twist * flare;
+        const dx = axis.x * Math.sin(angle) - axis.z * Math.cos(angle);
+        const dz = axis.z * Math.sin(angle) + axis.x * Math.cos(angle);
+        const a = i * 2 * Math.PI / pleats;
+        const fold = Math.cos(10*a + .72*Math.sin(3*a) + .48*t) + .42*Math.sin(7*a - t) + .16*Math.cos(19*a + t);
+        const ripple = smoothstep(t, .83, 1) * Math.sin(23*a + Math.sin(5*a));
+        const billow = (.017 * ease + .03 * flare) * (1 - .27*tension) * fold + .005*ripple;
+        let px = lerp(xs[j-1]!, xs[j]!, u) + dx * billow;
+        let pz = lerp(zs[j-1]!, zs[j]!, u) + dz * billow;
+        for (const { nx, nz, limit, strength } of planes) {
+          const overlap = Math.max(0, px*nx + pz*nz - limit + .045);
+          const push = strength * ease * overlap**2 / (overlap + .05);
+          px -= nx * push;
+          pz -= nz * push;
         }
+        const hem = flare * (.016 * Math.cos(a) + .011 * fold + .12 * (lag.x * dx + lag.z * dz)
+          + .07 * turn + .19 * tension * (px * px + pz * pz));
         const index = row * pleats + i;
-        pos.setXYZ(index, px, h + hem + .011 * ruffle, pz);
-        // A heavier inner layer follows the same leg constraints with smaller folds.
-        const inset = .004 + flare * (.018 + .009 * fold);
-        lining?.setXYZ(index, px - dx * inset, h + hem * .95, pz - dz * inset);
+        pos.setXYZ(index, px, h + hem + .004 * ripple, pz);
+        const inset = .004 + flare * (.019 + .009 * fold);
+        lining?.setXYZ(index, px - dx * inset, h + hem, pz - dz * inset);
+      }
+    }
+    // Soften the bend as the fabric falls away from the knees.
+    for (const surface of [pos, lining]) {
+      if (!surface) continue;
+      for (let pass = 0; pass < 5; pass++) {
+        for (let i = pleats; i < rows * pleats; i++) {
+          const prev = i - pleats, next = i + pleats;
+          surface.setX(i, .5 * surface.getX(i) + .25 * (surface.getX(prev) + surface.getX(next)));
+          surface.setZ(i, .5 * surface.getZ(i) + .25 * (surface.getZ(prev) + surface.getZ(next)));
+        }
       }
     }
     if (lining && this.lining) {

@@ -4,7 +4,7 @@ import { FIGURES } from '../data/figures';
 import { generateRoutine, routineTimeline } from '../model/routine';
 import { LEVELS } from '../model/types';
 import { buildTimeline, eventAt } from './choreography';
-import { joinedHands, JOINTS, LADY, lowering, MAN, poseCouple, LEFT_ELBOW, TOE_HEIGHT, type Skeleton } from './pose';
+import { joinedHands, JOINTS, LADY, lowering, MAN, poseCouple, LEFT_ELBOW, RIGHT_ELBOW, TOE_HEIGHT, type Skeleton } from './pose';
 import { frames, transferBeat } from './swing';
 
 const timeline = routineTimeline(generateRoutine({ seed: 3, bars: 48, levels: LEVELS }));
@@ -85,7 +85,7 @@ describe('pose', () => {
         const elbow = man[`${side}Elbow`];
         const upper = man[`${side}Shoulder`].clone().sub(elbow);
         const lower = man[`${side}Hand`].clone().sub(elbow);
-        expect(upper.angleTo(lower)).toBeCloseTo(side === 'l' ? LEFT_ELBOW : Math.PI / 2, 6);
+        expect(upper.angleTo(lower)).toBeCloseTo(side === 'l' ? LEFT_ELBOW : RIGHT_ELBOW, 6);
         expect(upper.length()).toBeCloseTo(MAN.upperArm, 6);
         expect(lower.length()).toBeCloseTo(MAN.forearm, 6);
       }
@@ -114,7 +114,7 @@ describe('pose', () => {
       const l = man.lElbow.clone().sub(man.lShoulder);
       const r = man.rElbow.clone().sub(man.rShoulder);
       expect(l.dot(up)).toBeCloseTo(r.dot(up), 6);
-      expect(l.dot(up)).toBeGreaterThan(-0.05);
+      expect(l.dot(up)).toBeGreaterThan(-0.02);
       expect(l.dot(up)).toBeLessThanOrEqual(0);
       expect(l.dot(left)).toBeGreaterThan(0.18);
       expect(r.dot(left)).toBeLessThan(-0.18);
@@ -407,22 +407,58 @@ describe('rise and hold', () => {
     }
   });
 
-  it("places the leader's right hand under the follower's left shoulder blade", () => {
-    const offsets = samples.map((t) => {
+  it('extends the follower’s neck through sway with a small left head turn', () => {
+    for (const t of samples) {
+      const { lady } = poseCouple(timeline, t)!;
+      const spine = lady.chest.clone().sub(lady.waist).normalize();
+      const across = lady.lShoulder.clone().sub(lady.rShoulder);
+      const face = lady.headFront.clone().sub(lady.head).normalize();
+      expect(lady.neck.clone().sub(lady.chest).dot(spine)).toBeCloseTo(LADY.neck, 6);
+      expect(lady.head.clone().sub(lady.neck).dot(spine)).toBeCloseTo(LADY.head, 6);
+      const i = eventAt(timeline, t);
+      const ev = timeline.events[i]!;
+      if (frames(timeline, i, (t - ev.t0) / (ev.t1 - ev.t0)).lady.promenade > 0) continue;
+      expect(face.dot(spine)).toBeCloseTo(0, 6);
+      const forward = across.cross(spine).normalize();
+      expect(face.angleTo(forward)).toBeCloseTo(Math.PI / 12, 6);
+      expect(face.dot(spine.clone().cross(forward))).toBeGreaterThan(0);
+    }
+  });
+
+  it('looks down the shared travel line in promenade and turns smoothly back into hold', () => {
+    for (const figureId of ['chassePP', 'weaveFromPP', 'wing'] as const) {
+      const tl = buildTimeline([{ figureId: 'whisk', adjust: 0 }, { figureId, adjust: 0 }],
+        { pos: { x: 0, y: 0 }, heading: 2.9 });
+      const drive = tl.events[3]!.man;
+      const from = drive.bodyFrom.pos, to = drive.bodyTo.pos;
+      const direction = new Vector3(to.x - from.x, 0, from.y - to.y).normalize();
+      for (const who of ['man', 'lady'] as const) {
+        const look = (t: number) => {
+          const dancer = poseCouple(tl, t)![who];
+          return dancer.headFront.clone().sub(dancer.head).normalize();
+        };
+        for (const t of [3.2, 3.5, 4]) {
+          expect(look(t).setY(0).normalize().dot(direction)).toBeCloseTo(1, 6);
+        }
+        let previous = look(2);
+        for (let i = 201; i <= 510; i++) {
+          const gaze = look(i / 100);
+          expect(gaze.angleTo(previous)).toBeLessThan(.1);
+          previous = gaze;
+        }
+      }
+    }
+  });
+
+  it('keeps the clasp on the open forearm line and the supporting arm near level', () => {
+    for (const t of samples) {
       const { man, lady } = poseCouple(timeline, t)!;
-      const up = lady.chest.clone().sub(lady.pelvis).normalize();
-      const left = lady.lShoulder.clone().sub(lady.rShoulder).normalize();
-      const rel = man.rHand.clone().sub(lady.lShoulder);
-      const front = left.clone().cross(up).normalize();
-      return { spine: -rel.dot(left), down: -rel.dot(up), behind: -man.rHand.clone().sub(lady.chest).dot(front) };
-    });
-    const mean = (k: 'spine' | 'down' | 'behind') => offsets.reduce((s, o) => s + o[k], 0) / offsets.length;
-    // On the blade, well out from her spine.
-    expect(mean('spine')).toBeGreaterThan(0.03);
-    expect(mean('spine')).toBeLessThan(0.06);
-    // Resting on her back, not floating behind it.
-    expect(mean('behind')).toBeLessThan(0.11);
-    expect(mean('down')).toBeGreaterThan(0.08);
-    expect(mean('down')).toBeLessThan(0.18);
+      const upper = man.lShoulder.clone().sub(man.lElbow);
+      const forearm = joinedHands(man).his.sub(man.lElbow);
+      expect(upper.angleTo(forearm)).toBeCloseTo(LEFT_ELBOW, 6);
+      expect(LEFT_ELBOW).toBeGreaterThan(Math.PI / 2);
+      expect(RIGHT_ELBOW).toBeGreaterThan(Math.PI / 2);
+      expect(lady.lElbow.y).toBeCloseTo(Math.max(lady.lShoulder.y, man.rElbow.y + .055), 5);
+    }
   });
 });

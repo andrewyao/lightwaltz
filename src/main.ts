@@ -304,8 +304,7 @@ function updateDancers(tl: Timeline | undefined): void {
 
   if (pose && tl) {
     const past = poseCouple(tl, Math.max(0, state.beat - 0.24)) ?? pose;
-    manBody.update(pose.man, pose.lady, past.man, state.beat);
-    ladyBody.update(pose.lady, pose.man, past.lady, state.beat);
+    manBody.updateCouple(ladyBody, pose, past, state.beat);
     subject = coupleFrame(pose);
 
     if (pose.event.entryIndex !== state.currentEntry) {
