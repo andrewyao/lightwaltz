@@ -72,8 +72,8 @@ export interface Proportions {
   headTurn: number;
 }
 
-/** The leader's right elbow opens a little past square, so his hand rests on her shoulder blade. */
-export const RIGHT_ELBOW = (100 * Math.PI) / 180;
+/** The leader's left elbow, at the joined hands, opens a little past square. */
+export const LEFT_ELBOW = (100 * Math.PI) / 180;
 
 export const MAN: Proportions = {
   thigh: 0.47,
@@ -439,8 +439,8 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
     const elbow = shoulder.clone().addScaledVector(upper, MAN.upperArm);
     return [elbow, elbow.clone().add(lower)] as const;
   };
-  const [mlElbow, mlHand] = frameArm(m.lShoulder, 1, 0.064, local(-0.06, 0.18, 0.29));
-  const [mrElbow, mrHand] = frameArm(m.rShoulder, -1, 0.21, local(0.24, -0.17, 0.18), RIGHT_ELBOW);
+  const [mlElbow, mlHand] = frameArm(m.lShoulder, 1, 0.1, local(-0.06, 0.2, 0.29), LEFT_ELBOW);
+  const [mrElbow, mrHand] = frameArm(m.rShoulder, -1, 0.185, local(0.24, -0.17, 0.18));
   const grip = joinedHands({ ...m, lHand: mlHand, lElbow: mlElbow });
   const lrElbow = joinedElbow(l.rShoulder, grip.hers, mlElbow, front);
   const lrHand = mlHand.clone();

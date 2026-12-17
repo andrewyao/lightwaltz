@@ -4,7 +4,7 @@ import { FIGURES } from '../data/figures';
 import { generateRoutine, routineTimeline } from '../model/routine';
 import { LEVELS } from '../model/types';
 import { buildTimeline, eventAt } from './choreography';
-import { joinedHands, JOINTS, LADY, lowering, MAN, poseCouple, RIGHT_ELBOW, TOE_HEIGHT, type Skeleton } from './pose';
+import { joinedHands, JOINTS, LADY, lowering, MAN, poseCouple, LEFT_ELBOW, TOE_HEIGHT, type Skeleton } from './pose';
 import { frames, transferBeat } from './swing';
 
 const timeline = routineTimeline(generateRoutine({ seed: 3, bars: 48, levels: LEVELS }));
@@ -85,7 +85,7 @@ describe('pose', () => {
         const elbow = man[`${side}Elbow`];
         const upper = man[`${side}Shoulder`].clone().sub(elbow);
         const lower = man[`${side}Hand`].clone().sub(elbow);
-        expect(upper.angleTo(lower)).toBeCloseTo(side === 'l' ? Math.PI / 2 : RIGHT_ELBOW, 6);
+        expect(upper.angleTo(lower)).toBeCloseTo(side === 'l' ? LEFT_ELBOW : Math.PI / 2, 6);
         expect(upper.length()).toBeCloseTo(MAN.upperArm, 6);
         expect(lower.length()).toBeCloseTo(MAN.forearm, 6);
       }
@@ -413,12 +413,15 @@ describe('rise and hold', () => {
       const up = lady.chest.clone().sub(lady.pelvis).normalize();
       const left = lady.lShoulder.clone().sub(lady.rShoulder).normalize();
       const rel = man.rHand.clone().sub(lady.lShoulder);
-      return { spine: -rel.dot(left), down: -rel.dot(up) };
+      const front = left.clone().cross(up).normalize();
+      return { spine: -rel.dot(left), down: -rel.dot(up), behind: -man.rHand.clone().sub(lady.chest).dot(front) };
     });
-    const mean = (k: 'spine' | 'down') => offsets.reduce((s, o) => s + o[k], 0) / offsets.length;
+    const mean = (k: 'spine' | 'down' | 'behind') => offsets.reduce((s, o) => s + o[k], 0) / offsets.length;
     // On the blade, well out from her spine.
     expect(mean('spine')).toBeGreaterThan(0.03);
     expect(mean('spine')).toBeLessThan(0.06);
+    // Resting on her back, not floating behind it.
+    expect(mean('behind')).toBeLessThan(0.11);
     expect(mean('down')).toBeGreaterThan(0.08);
     expect(mean('down')).toBeLessThan(0.18);
   });
