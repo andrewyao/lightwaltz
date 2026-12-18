@@ -97,11 +97,10 @@ export function advanceMan(body: Body, step: Step, position: Position, extraTurn
   return { pos, heading: body.heading + turn };
 }
 
-/** The man's body after each step of a figure, starting from `body`. */
-export function manPath(figure: Figure, body: Body, adjust: Eighths = 0): Body[] {
+/** The man's body after each step of a figure, starting from `body` in the position the last figure left. */
+export function manPath(figure: Figure, body: Body, adjust: Eighths = 0, position: Position = figure.start.position): Body[] {
   const out: Body[] = [];
   let b = body;
-  let position = figure.start.position;
   figure.steps.forEach((s, i) => {
     b = advanceMan(b, s, position, i === 0 ? adjust : 0);
     position = s.position;

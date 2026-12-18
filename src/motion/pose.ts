@@ -179,7 +179,10 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
   const back = -delta.dot(forward);
   const projection = Math.hypot(back, delta.y);
   const cosine = (delta.lengthSq() + length ** 2 - leg ** 2) / (2 * length * projection);
-  const required = Math.atan2(delta.y, back) - Math.acos(clamp(cosine, -1, 1));
+  // Ease into full reach. The arccosine is infinitely steep at one, so
+  // clamping there makes the heel jump as a long stride runs out of leg.
+  const eased = cosine < .9 ? Math.max(-1, cosine) : .9 + .1 * Math.tanh((cosine - .9) / .1);
+  const required = Math.atan2(delta.y, back) - Math.acos(eased);
   // Blend into the release before hitting the reach limit, avoiding
   // an abrupt change in knee velocity as the heel leaves the floor.
   const clearance = lerp(0.41, 0.19, rise);
@@ -277,7 +280,7 @@ function core(f: DancerFrame, p: Proportions, st: Stance, leader?: Core): Core {
   const [lKnee, lAnkle, lToe] = legIK(lHip, st.L);
   const [rKnee, rAnkle, rToe] = legIK(rHip, st.R);
 
-  const shoulderRoll = f.sway * 0.37;
+  const shoulderRoll = f.sway * 0.43;
   const sway = shoulderRoll + p.leftTilt;
   // Lift from the ribcage as the feet rise so the neck can remain neutral.
   const lean = leader ? p.lean - .10 * f.rise + .14 * f.sway ** 2 * (1 - f.rise) : p.lean;
@@ -394,7 +397,7 @@ function separateFeet(man: Stance, lady: Stance) {
 // Look along the shared promenade step, including during the whisk
 // into it and the turn out. A crossing foot can move against this line.
 function promenadeDirection(timeline: Timeline, i: number, heading: number) {
-  const step = [timeline.events[i], timeline.events[i + 1], timeline.events[i - 1]]
+  const step = [timeline.events[i], timeline.events[i + 1], timeline.events[i - 1], timeline.events[i - 2]]
     .find(e => e?.positionFrom === 'promenade' && e.positionTo === 'promenade');
   if (step) {
     const travel = add(sub(step.man.bodyTo.pos, step.man.bodyFrom.pos),
@@ -411,8 +414,9 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
   const ev = timeline.events[i]!;
   const u = clamp((t - ev.t0) / (ev.t1 - ev.t0), 0, 1);
   const f = frames(timeline, i, u);
-  // Carry both hips into the sway before solving the legs against the floor.
-  const travel = leftOf(f.man.body.heading + f.man.twist).multiplyScalar(.035 * f.man.sway);
+  // Carry both hips into the sway before solving the legs against the floor,
+  // so the line inclines from the feet instead of bending at the waist.
+  const travel = leftOf(f.man.body.heading + f.man.twist).multiplyScalar(.1 * f.man.sway);
   const manStance = stance(f.man, MAN, travel);
   const ladyStance = stance(f.lady, LADY, travel);
   separateFeet(manStance, ladyStance);

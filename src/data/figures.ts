@@ -35,16 +35,16 @@ const DEFAULT_RISE: Record<Count, [number, number]> = {
 
 const NO_RISE: [number, number] = [0, 0];
 
-// Travel of the couple in metres. Drive across the floor on a full
-// first count, with room to swing through two and compact pivot/lock steps.
+// Travel of the couple in metres. Drive across the floor on a full first
+// count and swing nearly as far on two, with compact pivot/lock steps.
 function defaultLength(dir: Direction, count: Count, beats: number, turn: Eighths): number {
   if (dir === 'close') return 0;
   if (dir === 'crossBehind' || dir === 'crossFront') return 0.15;
-  if (beats < 1) return count === '1' ? 0.65 : 0.38;
+  if (beats < 1) return count === '1' ? 0.65 : count === '2' ? 0.5 : 0.38;
   if (count === '1') return dir === 'fwd' || dir === 'back' ? 1.28 : 1.08;
   if (Math.abs(turn) >= 3) return 0.32;
   if (count === '3') return dir === 'back' ? 0.52 : 0.38;
-  return dir === 'fwd' || dir === 'back' ? 0.8 : 0.76;
+  return 1.1;
 }
 
 function defaultFootwork(count: Count, dir: Direction): string {
@@ -391,9 +391,9 @@ const RAW: RawFigure[] = [
     start: { alignments: [BACK_LOD, BACK_DC] },
     steps: [
       ['1', 'LF back', 'RF fwd, outside partner', 'back', 0, { position: 'outside' }],
-      ['2', 'RF back', 'LF fwd', 'back', 0, { beats: 0.5 }],
+      ['2', 'RF back', 'LF fwd', 'back', 0, { beats: 0.5, length: 0.85 }],
       ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0],
-      ['3', 'RF diag back', 'LF diag fwd', 'diagBack', 0, { position: 'closed' }],
+      ['3', 'RF diag back', 'LF diag fwd', 'diagBack', 0, { position: 'closed', length: 0.9 }],
     ],
     follows: ['outsideChange', 'closedImpetus', 'hesitationChange', 'outsideSpin'],
     note: 'Review: drafted as the LF-starting back lock, to fit after Natural Turn 1–3 and Drag Hesitation.',
@@ -458,10 +458,10 @@ const RAW: RawFigure[] = [
     level: 'silver',
     start: { alignments: [BACK_DC, BACK_LOD] },
     steps: [
-      ['1', 'RF back', 'LF fwd', 'back', 0, { beats: 0.5 }],
+      ['1', 'RF back', 'LF fwd', 'back', 0, { beats: 0.5, length: 0.75 }],
       ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0],
       ['2', 'RF back and slightly side, turning L', 'LF fwd, turning L', 'diagBack', 1, S('R')],
-      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1],
+      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1, { length: 0.9 }],
     ],
     follows: [...NATURAL_ENTRIES, 'chasseRF'],
   },
@@ -556,9 +556,9 @@ const RAW: RawFigure[] = [
     start: { alignments: [DC, LOD] },
     steps: [
       ['1', 'RF fwd', 'LF back, turning L', 'fwd', 0],
-      ['2', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1, { beats: 0.5, sway: 'L' }],
+      ['2', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1, { beats: 0.5, length: 0.85, sway: 'L' }],
       ['&', 'RF crosses behind LF', 'LF crosses in front of RF', 'crossBehind', 0, S('L')],
-      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1],
+      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1, { length: 0.9 }],
     ],
     follows: ['rightLunge'],
     note: 'Review: the Roundalab Slow Side Lock ends on the crossing step. This draft adds a chassé ending so the RF is free for the Right Lunge.',
@@ -570,9 +570,9 @@ const RAW: RawFigure[] = [
     start: { alignments: [BACK_DC, BACK_LOD] },
     steps: [
       ['1', 'LF back, partner outside', 'RF fwd, outside partner', 'back', 0, { position: 'outside' }],
-      ['2', 'RF side, turning L', 'LF side, turning L', 'side', 2, { beats: 0.5, position: 'closed', sway: 'R' }],
+      ['2', 'RF side, turning L', 'LF side, turning L', 'side', 2, { beats: 0.5, length: 0.85, position: 'closed', sway: 'R' }],
       ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0, S('R')],
-      ['3', 'RF side and slightly fwd', 'LF side and slightly back', 'sideFwd', 2],
+      ['3', 'RF side and slightly fwd', 'LF side and slightly back', 'sideFwd', 2, { length: 0.9 }],
     ],
     follows: ['bounceFallaway'],
     note: 'Review: drafted for the side lock that follows the Running Spin Turn, which leaves the LF free.',

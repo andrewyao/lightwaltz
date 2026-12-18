@@ -77,18 +77,20 @@ export interface RoutineState {
 
 export function routineState(routine: Routine): RoutineState {
   let body = routine.start;
+  let last: Figure | undefined;
   for (const e of routine.entries) {
-    const path = manPath(getFigure(e.figureId), body, e.adjust);
+    const figure = getFigure(e.figureId);
+    const path = manPath(figure, body, e.adjust, last?.end.position);
     body = path[path.length - 1]!;
+    last = figure;
   }
   // The couple starts on wall 0 and moves to the next wall at each corner.
   const wall = routine.entries.filter((e) => e.corner).length % 4;
-  const lastEntry = routine.entries[routine.entries.length - 1];
   return {
     body,
     wall,
     alignment: alignmentOn(body, wall),
-    ...(lastEntry ? { last: getFigure(lastEntry.figureId) } : {}),
+    ...(last ? { last } : {}),
   };
 }
 
@@ -135,7 +137,7 @@ export function candidates(routine: Routine, levels: readonly Level[], room: Roo
     for (const opt of options) {
       const m = matchAlignment(figure, opt.alignment);
       if (!m) continue;
-      const path = manPath(figure, state.body, m.adjust);
+      const path = manPath(figure, state.body, m.adjust, state.last?.end.position);
       const wall = state.wall + (opt.corner ? 1 : 0);
       const lod = (lodOf(wall) * Math.PI) / 4;
       const end = path[path.length - 1]!;

@@ -240,7 +240,7 @@ const actionBeats = (e: StepEvent): number => Math.min(e.t1 - e.t0, 1);
 // Land the long drive near maximum compression, with the hips still
 // between the feet. Allow more of the count to collect on three.
 export function transferBeat(ev: StepEvent): number {
-  const fraction = ev.step.count === '1' ? 0.6 : ev.step.count === '2' ? 0.63 : 0.7;
+  const fraction = ev.step.count === '1' ? 0.6 : ev.step.count === '2' ? 0.63 : 0.68;
   return lerp(ev.t0, ev.t0 + actionBeats(ev), fraction);
 }
 
@@ -270,12 +270,12 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
     return !!last && !last.weight && last.foot === swingStep[who].foot;
   };
   const { rise, compression, stride, sway, contra } = swingAt(tl, t);
-  const lead = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.32, -0.55, 0.55);
+  const lead = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.55, -0.55, 0.55);
   const promenade = clamp((Math.PI - facing) / (Math.PI * 110 / 180), 0, 1);
   // Follow the line between the partners as they change sides. Share
   // most of the turn through the shoulders to keep a rigid frame within
   // reach in promenade and wing, while allowing a small shoulder lead.
-  const twist = bearing + 0.34 + 0.36 * lead;
+  const twist = bearing + 0.34 + 0.6 * lead;
   const shared = { rise, compression, stride, promenade };
   return {
     man: { ...shared, body: man, feet: feetAt(swingStep.man, phase, man, touched('man')), sway, twist },

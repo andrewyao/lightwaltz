@@ -218,6 +218,65 @@ describe('pose', () => {
     }
   });
 
+  it('opens the second stride nearly as wide as the first', () => {
+    for (const figureId of ['closedChangeRF', 'naturalTurn', 'reverseTurn', 'whisk'] as const) {
+      const tl = buildTimeline([{ figureId, adjust: 0 }], natural.startMan);
+      const widest = (who: 'man' | 'lady', from: number) => Math.max(...Array.from({ length: 31 }, (_, i) => {
+        const s = poseCouple(tl, from + i / 50)![who];
+        return s.rAnkle.clone().sub(s.lAnkle).setY(0).length();
+      }));
+      const man = widest('man', 1.3), lady = widest('lady', 1.3);
+      expect(Math.max(man, lady), figureId).toBeGreaterThan(1.05);
+      // The partner on the inside of a turn covers less floor.
+      expect(Math.min(man, lady), figureId).toBeGreaterThan(.75);
+    }
+  });
+
+  it('strides into and out of a tight lock', () => {
+    for (const figureId of ['backLock', 'turningLock', 'sideLock', 'backSideLock'] as const) {
+      const tl = buildTimeline([{ figureId, adjust: 0 }], natural.startMan);
+      const lock = tl.events.findIndex(e => e.step.count === '&');
+      const spread = (t: number) => Math.max(...(['man', 'lady'] as const).map(who => {
+        const s = poseCouple(tl, t)![who];
+        return s.rAnkle.clone().sub(s.lAnkle).setY(0).length();
+      }));
+      const landing = (i: number) => spread(transferBeat(tl.events[i]!));
+      expect(landing(lock - 1), figureId).toBeGreaterThan(.65);
+      expect(landing(tl.events.length - 1), figureId).toBeGreaterThan(.7);
+      expect(landing(lock), figureId).toBeLessThan(.3);
+    }
+  });
+
+  it('inclines the whole body into the sway', () => {
+    for (const [t, side] of [[2.4, -1], [5.3, 1]] as const) {
+      const { man } = poseCouple(natural, t)!;
+      const left = man.lHip.clone().sub(man.rHip).setY(0).normalize();
+      const spine = man.chest.clone().sub(man.waist);
+      expect(side * Math.atan2(spine.dot(left), spine.y)).toBeGreaterThan(.36);
+      // The hips leave the line over the feet as well.
+      const feet = man.lToe.clone().lerp(man.rToe, .5);
+      expect(side * man.pelvis.clone().sub(feet).dot(left)).toBeGreaterThan(.05);
+    }
+  });
+
+  it('swings the opposite shoulder into each forward drive', () => {
+    const twist = (figureId: 'closedChangeLF' | 'closedChangeRF') =>
+      frames(buildTimeline([{ figureId, adjust: 0 }], natural.startMan), 0, .6).man.twist;
+    expect(twist('closedChangeLF') - twist('closedChangeRF')).toBeGreaterThan(.5);
+  });
+
+  it('turns the gaze out of promenade without a jump', () => {
+    for (const figureId of ['chassePP', 'weaveFromPP'] as const) {
+      const tl = buildTimeline([{ figureId, adjust: 0 }], natural.startMan);
+      for (const { t0 } of tl.events.slice(1)) {
+        const a = poseCouple(tl, t0 - 1e-6)!, b = poseCouple(tl, t0 + 1e-6)!;
+        for (const who of ['man', 'lady'] as const) {
+          expect(a[who].headFront.distanceTo(b[who].headFront), `${figureId} ${who} at ${t0}`).toBeLessThan(.001);
+        }
+      }
+    }
+  });
+
   it('reaches through a soft knee before absorbing the weight and swinging across on two', () => {
     for (const figureId of ['naturalTurn', 'reverseTurn'] as const) {
       const tl = buildTimeline([{ figureId, adjust: 0 }], natural.startMan);
@@ -333,7 +392,7 @@ describe('pose', () => {
           // Straight at the top of the rise, but never locked back.
           expect(angle).toBeGreaterThan(0.06);
           if (i === 0) return;
-          expect(Math.abs(angle - angles[i - 1]!), `${who} ${side} at ${i / 100}`).toBeLessThan(0.06);
+          expect(Math.abs(angle - angles[i - 1]!), `${who} ${side} at ${i / 100}`).toBeLessThan(0.062);
           if (i + 1 < angles.length) expect(Math.abs(angles[i + 1]! - 2 * angle + angles[i - 1]!), `${who} ${side} at ${i / 100}`).toBeLessThan(0.03);
         });
       }

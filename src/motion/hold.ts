@@ -72,7 +72,7 @@ export function hold(m: Torso, l: Torso, man: Proportions, lady: Proportions) {
   const normal = local(-.94, 0, .25).normalize();
   const palm = local(0, 1, 1.17).projectOnPlane(normal).normalize();
   // Let the grip roll together as his left shoulder rises, easing her wrist.
-  const tilt = -.04 - .72 * Math.max(0, left.y);
+  const tilt = -.04 - Math.max(0, left.y);
   palm.applyAxisAngle(front, tilt);
   normal.applyAxisAngle(front, tilt);
   const rise = palm.clone().applyAxisAngle(normal, .81);

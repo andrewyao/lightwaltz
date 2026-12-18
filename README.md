@@ -33,9 +33,9 @@ Choose **Demonstration** for a wider view of the couple with smooth tracking. **
 
 ## Swing and sway
 
-On a full travelling bar, the couple lowers into the first stride, carries the weight across on two and rises as the feet collect on three. The knees and heels follow a shared arc between the low point and the crest. Sway passes through centre as the partners change sides. Their travel continues through a foot closure, while a charted hold settles into its shape.
+On a full travelling bar, the couple lowers into the first stride, carries the weight across on two and rises as the feet collect on three. The knees and heels follow a shared arc between the low point and the crest. The hips travel 10 cm into the sway so the line inclines from the feet, and the opposite shoulder swings into each drive. Sway passes through centre as the partners change sides. Their travel continues through a foot closure, while a charted hold settles into its shape.
 
-The standard forward or backward drive covers 1.28 m and the full side step on two covers 0.76 m. The reaching knee is nearly straight at heel contact and bends as it takes the weight. Syncopations, pivots and steps with explicit lengths keep their own distances.
+The standard forward or backward drive covers 1.28 m and the full second stride covers 1.1 m. The reaching knee is nearly straight at heel contact and bends as it takes the weight. Syncopations, pivots and steps with explicit lengths keep their own distances.
 
 ## Ballroom hold
 

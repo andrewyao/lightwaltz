@@ -101,6 +101,15 @@ describe('routines', () => {
     }
   });
 
+  it('plans the same path the couple dances', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const r = generateRoutine({ seed, bars: 64, levels: LEVELS });
+      const planned = routineState(r).body.pos;
+      const danced = buildTimeline(r.entries, r.start).events.at(-1)!.man.bodyTo.pos;
+      expect(Math.hypot(planned.x - danced.x, planned.y - danced.y), `seed ${seed}`).toBeLessThan(1e-6);
+    }
+  });
+
   it('travels around the room', () => {
     const r = generateRoutine({ seed: 7, bars: 96, levels: LEVELS });
     expect(r.entries.filter((e) => e.corner).length).toBeGreaterThanOrEqual(2);
