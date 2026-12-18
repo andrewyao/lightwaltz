@@ -204,6 +204,12 @@ function contactPlane(leg: SkirtLeg, legs: SkirtLeg[]) {
 // an earlier pose on the timeline, so seeking and playback agree exactly.
 const pleats = 128;
 const rows = 28;
+const opacity = Array.from({ length: rows + 1 }, (_, row) => {
+  const { smoothstep } = THREE.MathUtils;
+  return 1 - .18 * smoothstep(row, 1, 8)
+    - .32 * smoothstep(row, 8, 18) - .20 * smoothstep(row, 21, 27);
+});
+
 export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
   private readonly lining?: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
 
@@ -222,7 +228,7 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
     silk.side = THREE.DoubleSide;
     const chiffon = silk.clone();
     chiffon.transparent = true;
-    chiffon.opacity = competition ? .52 : .63;
+    chiffon.opacity = competition ? 1 : .63;
     chiffon.depthWrite = false;
     const trim = fabric(competition ? 0x7a102a : 0x622039, .59);
     trim.side = THREE.DoubleSide;
@@ -231,8 +237,7 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
       // through progressively as the skirt opens below the hips.
       const rgba = new Float32Array((rows + 1) * pleats * 4).fill(1);
       for (let row = 0; row <= rows; row++) {
-        const alpha = 1 - .49 * THREE.MathUtils.smoothstep(row, 4, 15);
-        for (let i = 0; i < pleats; i++) rgba[(row * pleats + i) * 4 + 3] = alpha;
+        for (let i = 0; i < pleats; i++) rgba[(row * pleats + i) * 4 + 3] = opacity[row]!;
       }
       g.setAttribute('color', new THREE.BufferAttribute(rgba, 4));
       for (const layer of [silk, chiffon, trim]) {
@@ -253,7 +258,7 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
       lining.setDrawRange(0, 26 * pleats * 6);
       const inner = fabric(0x85112d, .72);
       inner.transparent = true;
-      inner.opacity = .29;
+      inner.opacity = .17;
       inner.depthWrite = false;
       this.lining = new THREE.Mesh(lining, inner);
       this.lining.renderOrder = -1;
@@ -262,7 +267,7 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
     }
   }
 
-  fit(s: Skeleton, previous: Skeleton, partner: Skeleton) {
+  fit(s: Skeleton, previous: Skeleton, partner: Skeleton, hips?: THREE.Matrix4) {
     this.position.copy(s.pelvis);
     const pos = this.geometry.getAttribute('position');
     const lag = previous.pelvis.clone().sub(s.pelvis).setY(0).clampLength(0, .3);
@@ -272,10 +277,12 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
     const twist = Math.atan2(axis.z * past.x - axis.x * past.z, axis.dot(past));
     const turn = Math.min(1, Math.abs(twist));
     const lining = this.lining?.geometry.getAttribute('position');
+    const color = this.geometry.getAttribute('color');
     const waist = s.waist.clone().sub(s.pelvis);
     const stride = s.lAnkle.distanceTo(s.rAnkle);
     const tension = smoothstep(stride, .25, 1.05);
-    const drop = Math.min(lining ? .79 : .69, s.pelvis.y - .13);
+    const drop = Math.min(hips ? .88 : lining ? .79 : .69, s.pelvis.y - .13);
+    const seam = new THREE.Vector3();
     const toward = s.pelvis.clone().sub(partner.pelvis).setY(0).normalize();
 
     const left = skirtLeg(s, 'l', s.pelvis);
@@ -290,10 +297,17 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
       const hip = smoothstep(.097 - h, 0, .155);
       for (const leg of legs) leg.fit(h);
       const planes = outer.map(leg => contactPlane(leg, legs));
+      // As in the film, drape the lower folds along his trousers. When
+      // feet cross, leave enough space for both of her legs inside.
+      const near = Math.min(left.contact.dot(toward), right.contact.dot(toward)) - .095;
+      const far = Math.max(outer[0]!.contact.dot(toward), outer[1]!.contact.dot(toward)) + .12;
+      const clearance = Math.min(near, far);
       const ease = smoothstep(t, .05, .65);
-      const swing = flare * (.15 + .095 * turn) * (1 - .65 * tension);
-      const width = .13 + .041 * hip + .038 * t + swing;
-      const depth = .097 + .021 * hip + .062 * t + swing;
+      const soften = hips ? .85 * smoothstep(row, 5, 12) * smoothstep(far - near, 0, .16) : 0;
+      const swing = flare * ((hips ? .23 : .15) + .095 * turn) * (1 - .65 * tension);
+      const room = hips ? .023 * (1 - smoothstep(t, .18, .45)) : 0;
+      const width = .13 + .041 * hip + .038 * t + swing + room;
+      const depth = .097 + .021 * hip + .062 * t + swing + room;
       const radius = .09 + .035 * ease + .064 * flare;
       const softness = .03 + .026 * t;
       const follow = (1 - hip) * h / WAIST_HEIGHT;
@@ -353,12 +367,36 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
           px -= nx * push;
           pz -= nz * push;
         }
+        if (hips) {
+          const overlap = clearance - px*toward.x - pz*toward.z;
+          const push = ease * Math.log1p(Math.exp(32 * overlap)) / 32;
+          px += toward.x * push;
+          pz += toward.z * push;
+        }
         const hem = flare * (.016 * Math.cos(a) + .011 * fold + .12 * (lag.x * dx + lag.z * dz)
           + .07 * turn + .19 * tension * (px * px + pz * pz));
         const index = row * pleats + i;
-        pos.setXYZ(index, px, h + hem + .004 * ripple, pz);
+        // Tuck the first ring inside the fitted bodice in the rig's hip
+        // frame. Ease back to gravity and the leg guides over the next rings.
+        let py = h + hem;
+        if (hips && row < 5) {
+          const blend = smoothstep(row, 0, 5);
+          seam.set((.112 + .022*row)*Math.sin(a), .128 - .035*row, (.078 + .018*row)*Math.cos(a))
+            .applyMatrix4(hips).sub(s.pelvis);
+          px = lerp(seam.x, px, blend);
+          py = lerp(seam.y, py, blend);
+          pz = lerp(seam.z, pz, blend);
+        }
+        // Where the legs interleave and there is no separating plane,
+        // feather the intersection along the trouser surface.
+        if (color && hips) {
+          const l = outer[0]!.contact, r = outer[1]!.contact;
+          const distanceSq = Math.min((l.x-px)**2 + (l.z-pz)**2, (r.x-px)**2 + (r.z-pz)**2);
+          color.setW(index, opacity[row]! * (1 - soften * (1 - smoothstep(distanceSq, .011, .05))));
+        }
+        pos.setXYZ(index, px, py + .004 * ripple, pz);
         const inset = .004 + flare * (.019 + .009 * fold);
-        lining?.setXYZ(index, px - dx * inset, h + hem, pz - dz * inset);
+        lining?.setXYZ(index, px - dx * inset, py, pz - dz * inset);
       }
     }
     // Soften the bend as the fabric falls away from the knees.
@@ -372,6 +410,7 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
         }
       }
     }
+    if (color && hips) color.needsUpdate = true;
     if (lining && this.lining) {
       lining.needsUpdate = true;
       this.lining.geometry.computeVertexNormals();

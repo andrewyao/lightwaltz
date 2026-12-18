@@ -1,0 +1,135 @@
+import { expect, test } from 'vitest';
+import { Group, Mesh, Raycaster, SkinnedMesh, Vector3 } from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { appendFigure, generateRoutine, levelsUpTo, routineTimeline, type Routine } from '../model/routine';
+import { LADY, MAN, poseCouple, TOE_HEIGHT } from '../motion/pose';
+import { CompetitionRig } from './competition';
+import { Panels } from './panels';
+import { Overskirt } from './tailoring';
+import leader from './assets/leader.glb?url&inline';
+import follower from './assets/follower.glb?url&inline';
+
+async function skin(url: string, man: boolean) {
+  const bytes = await (await fetch(url)).arrayBuffer();
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(bytes, '');
+  expect(gltf.animations).toHaveLength(0);
+  expect(gltf.cameras).toHaveLength(0);
+  return new CompetitionRig(gltf.scene, man);
+}
+
+const pair = () => Promise.all([skin(leader, true), skin(follower, false)]);
+const figures = ['whisk', 'chassePP', 'runningSpinTurn', 'backSideLock', 'bounceFallaway', 'tumbleTurn', 'throwawayOversway'] as const;
+const film = routineTimeline(figures.reduce<Routine>((routine, id) =>
+  appendFigure(routine, id, undefined, { width: 30, depth: 20, margin: 1 }),
+  { start: { pos: { x: -5, y: 1.5 }, heading: -Math.PI / 4 }, entries: [] }));
+const open = routineTimeline(generateRoutine({ seed: 7, bars: 32, levels: levelsUpTo('open') }));
+
+test('the opening pose reproduces the exported bind frames', async () => {
+  const [his, hers] = await pair();
+  const { man, lady } = poseCouple(film, 0)!;
+  for (const [rig, s] of [[his, man], [hers, lady]] as const) {
+    const body = rig.model.getObjectsByProperty('isSkinnedMesh', true)[0] as SkinnedMesh;
+    const { bones, boneInverses } = body.skeleton;
+    rig.fit(s);
+    rig.model.updateMatrixWorld();
+    for (const [i, bone] of bones.entries()) {
+      const rest = boneInverses[i]!.clone().invert();
+      const error = bone.matrixWorld.elements.map((x, j) => Math.abs(x - rest.elements[j]!));
+      expect(Math.max(...error), bone.name).toBeLessThan(.00002);
+    }
+  }
+  expect(() => new CompetitionRig(new Group(), true)).toThrow();
+});
+
+test('hands and shoes follow contact targets in the film and generated routines', async () => {
+  const [his, hers] = await pair();
+  const skins: SkinnedMesh[] = [];
+  hers.model.traverse(node => {
+    if (node instanceof SkinnedMesh && /^(Skin|Carmine satin)/.test(node.material.name)) skins.push(node);
+  });
+  for (const tl of [film, open]) {
+    for (let beat = 0; beat < tl.beats; beat += 1.25) {
+      const { man, lady } = poseCouple(tl, beat)!;
+      for (const [rig, s, size] of [[his, man, MAN], [hers, lady, LADY]] as const) {
+        rig.fit(s);
+        rig.model.updateMatrixWorld();
+        for (const side of ['l', 'r'] as const) {
+          const hand = rig.model.getObjectByName(side + 'Hand')!.matrixWorld;
+          const shoe = rig.model.getObjectByName(side + 'Shoe')!.matrixWorld;
+          expect(new Vector3().applyMatrix4(hand).distanceTo(s[`${side}Wrist`])).toBeLessThan(1e-6);
+          expect(new Vector3(0, 1, 0).transformDirection(hand).distanceTo(s[`${side}Palm`].fingers)).toBeLessThan(1e-6);
+          const toe = new Vector3(0, TOE_HEIGHT - size.ankle, size.foot).applyMatrix4(shoe);
+          expect(toe.distanceTo(s[`${side}Toe`])).toBeLessThan(1e-6);
+        }
+      }
+      const palm = new Vector3(0, .076, 0).applyMatrix4(his.model.getObjectByName('rHand')!.matrixWorld);
+      const ray = new Raycaster(palm, man.rPalm.normal.clone().negate());
+      for (const mesh of skins) mesh.computeBoundingSphere();
+      const hit = ray.intersectObjects(skins)[0];
+      // His palm centre sits 23 mm outside the supporting contact.
+      expect(hit, `shoulder blade at beat ${beat}`).toBeDefined();
+      expect(Math.abs(hit!.distance - .023)).toBeLessThan(.01);
+    }
+  }
+});
+
+test('waist, floats and tails stay attached through seeks and reproduce their folds', async () => {
+  const rig = await skin(follower, false);
+  const skirt = new Overskirt(0xa51432, true);
+  const floats = new Panels(false), tails = new Panels(true);
+  function sample(beat: number, delay = .24) {
+    const { lady, man } = poseCouple(film, beat)!;
+    const past = poseCouple(film, Math.max(0, beat - delay))!;
+    rig.fit(lady);
+    skirt.fit(lady, past.lady, man, rig.hips.matrixWorld);
+    floats.fit(lady, past.lady, man);
+    tails.fit(man, past.man, lady);
+    const seam = new Vector3().fromBufferAttribute(skirt.geometry.attributes.position!, 0)
+      .add(skirt.position).applyMatrix4(rig.hips.matrixWorld.clone().invert());
+    expect(seam.distanceTo(new Vector3(0, .128, .078))).toBeLessThan(1e-6);
+    const layers: Float32Array[] = [];
+    for (const item of [skirt, floats, tails]) {
+      item.traverse(mesh => {
+        if (mesh instanceof Mesh) layers.push(mesh.geometry.attributes.position.array.slice());
+      });
+    }
+    expect(floats.children[0]!.position.distanceTo(lady.lWrist)).toBeLessThan(1e-6);
+    expect(tails.children[1]!.position.distanceTo(man.pelvis)).toBeLessThan(1e-6);
+    return [...layers, skirt.geometry.getAttribute('color').array.slice()];
+  }
+  const spin = sample(9.25);
+  sample(23.75);
+  sample(0);
+  sample(4.2);
+  const replay = sample(9.25), still = sample(9.25, 0);
+  expect(spin).toHaveLength(7);
+  for (const [i, points] of spin.entries()) {
+    expect(points.every(Number.isFinite)).toBe(true);
+    expect(points.every((p, j) => p === replay[i]![j])).toBe(true);
+    if (i < 6) expect(points.some((p, j) => p !== still[i]![j])).toBe(true);
+  }
+});
+
+test('the gown fades continuously and translucent fabric leaves depth and shadow maps alone', () => {
+  const skirt = new Overskirt(0xa51432, true);
+  const alpha = skirt.geometry.getAttribute('color');
+  const panels = skirt.geometry.groups.at(-1)!.count / 6;
+  for (const [row, opacity] of [[0, 1], [8, .82], [18, .5], [28, .3]] as const) {
+    expect(alpha.getW(row * panels)).toBeCloseTo(opacity);
+  }
+  for (let i = panels; i < alpha.count; i += panels) {
+    expect(alpha.getW(i)).toBeLessThanOrEqual(alpha.getW(i - panels));
+  }
+  expect((skirt.children[0] as Mesh).material).toMatchObject({ opacity: .17 });
+  for (const group of [skirt, new Panels(false)]) {
+    group.traverse(mesh => {
+      if (!(mesh instanceof Mesh)) return;
+      expect(mesh.castShadow).toBe(false);
+      for (const mat of [mesh.material].flat()) {
+        expect(mat.transparent).toBe(true);
+        expect(mat.depthWrite).toBe(false);
+      }
+    });
+  }
+});

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { LADY, MAN, type Skeleton } from '../motion/pose';
+import type { CompetitionRig } from './competition';
 import { ContactShadows } from './ballroom';
 import { fitArm } from './hold';
+import { Panels } from './panels';
 import { Limb } from './limbs';
 import { handModel, headModel } from './portrait';
 import { Bodice, fabric, loft, orient, oval, Overskirt, Shoe } from './tailoring';
@@ -15,6 +17,8 @@ export const BALL_GOWN = { ...PRACTICE_DRESS, top: 0xa51432, legs: 0x593019, sho
 const up = new THREE.Vector3(0, 1, 0);
 
 export class Humanoid extends THREE.Group {
+  private rig?: CompetitionRig;
+  private panels?: Panels;
   private readonly portrait: ReturnType<typeof headModel>;
   private readonly head: THREE.Group;
   private readonly hips = new THREE.Group();
@@ -72,14 +76,34 @@ export class Humanoid extends THREE.Group {
     });
   }
 
+  wear(rig: CompetitionRig) {
+    this.rig = rig;
+    this.clear();
+    this.head.position.setScalar(0);
+    this.head.quaternion.identity();
+    rig.head.add(this.head);
+    this.panels = new Panels(this.man);
+    this.add(rig.model, this.shadows, this.panels);
+    if (this.skirt) this.add(this.skirt);
+  }
+
   updateCouple(follower: Humanoid, pose: { man: Skeleton; lady: Skeleton }, past: { man: Skeleton; lady: Skeleton }, beat = 0) {
     follower.update(pose.lady, pose.man, past.lady, beat);
     this.update(pose.man, pose.lady, past.man, beat);
   }
 
   private update(s: Skeleton, partner: Skeleton, previous: Skeleton, beat: number): void {
-    this.torso.fit(s);
     this.portrait.animate(beat);
+    this.rig?.fit(s);
+    this.skirt?.fit(s, previous, partner, this.rig?.hips.matrixWorld);
+    for (const [i, side] of (['l', 'r'] as const).entries()) {
+      this.shadows.fit(s[`${side}Ankle`], s[`${side}Toe`], i, this.man ? MAN.ankle : LADY.ankle);
+    }
+    if (this.rig) {
+      this.panels?.fit(s, previous, partner);
+      return;
+    }
+    this.torso.fit(s);
     this.hips.position.copy(s.pelvis);
     const left = s.lHip.clone().sub(s.rHip);
     orient(this.hips, left, up);
@@ -96,9 +120,7 @@ export class Humanoid extends THREE.Group {
     for (const [i, side] of (['l', 'r'] as const).entries()) {
       fitArm(this.arms[i]!, this.hands[i]!, s, side);
       this.legs[i]!.fit(s[`${side}Hip`], s[`${side}Knee`], s[`${side}Ankle`]);
-      this.shadows.fit(s[`${side}Ankle`], s[`${side}Toe`], i, this.man ? MAN.ankle : LADY.ankle);
       this.shoes[i]!.fit(s[`${side}Ankle`], s[`${side}Toe`]);
     }
-    this.skirt?.fit(s, previous, partner);
   }
 }

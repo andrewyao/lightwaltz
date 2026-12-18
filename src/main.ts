@@ -260,6 +260,15 @@ let hudTimer = 0;
 let lastBeat = -1;
 let lastTimeline: Timeline | undefined;
 let redraw = true;
+
+// Keep the procedural couple on stage until both skins are ready. Invalidate
+// the cached beat so a paused first frame also gets the current pose.
+import('./render/competition').then(module => module.loadCompetitionPair()).then(([leader, follower]) => {
+  manBody.wear(leader);
+  ladyBody.wear(follower);
+  lastBeat = -1;
+}).catch(error => console.warn('Using procedural dancers', error));
+
 rig.controls.addEventListener('change', () => { redraw = true; });
 stage.renderer.domElement.addEventListener('webglcontextrestored', () => { redraw = true; });
 

@@ -10,6 +10,14 @@ npm run build
 
 To publish at [andrewyao.app/waltz](https://andrewyao.app/waltz/), run `scripts/deploy-web.sh`. It builds into the sibling `../andrewyao-app` checkout's `public/waltz` (or `$ANDREWYAO_APP_DIR`); commit and push there, or run its `scripts/deploy-all.sh waltz`.
 
+## Competition dancers
+
+The viewer loads the two compressed GLBs in `src/render/assets` together. The procedural couple stays on screen while they load and remains available if either download fails. The live pose solver drives the rigs, including the animated heads. The skirt, wrist floats and coat tails sample the current pose and the pose 0.24 beats earlier, so seeking backward reproduces the same folds. Blender is only needed to [rebuild the assets](scripts/competition/README.md#web-assets).
+
+## Blender film
+
+Run `sh scripts/competition/film.sh scene` to build the editable eight-bar competition waltz with its original score. See the [film instructions](scripts/competition/README.md) for requirements, camera previews and the full 1080p render.
+
 ## What it does
 
 1. **Figure graph.** `src/data/figures.ts` holds the ISTD International Waltz syllabus, Newcomer to Silver, plus Gold and open figures charted from the [Roundalab waltz standards](https://roundalab.org/wp-content/uploads/Standards/6-WZ.pdf): each figure's steps for man and lady (foot, direction, turn, rise, sway, position) and which figures may follow it. `src/model/graph.ts` validates every edge. It checks that the free foot matches, that the positions are compatible, and that the alignment works on the same wall or around a corner. It also checks that both dancers move their free foot at every step, that every step changes weight, so a figure ending on one foot is followed by the other, and that every figure can be reached. The only exceptions are the figures whose ISTD chart has a step without weight (`istdWithoutWeight` in `figures.ts`): the Hesitation Change, Drag Hesitation, Reverse Corté and Double Reverse Spin. After such a step that foot steps again. A step marked as a hold moves neither of the man's feet while the lady steps.
