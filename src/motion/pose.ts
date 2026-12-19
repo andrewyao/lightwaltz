@@ -283,7 +283,7 @@ function core(f: DancerFrame, p: Proportions, st: Stance, leader?: Core): Core {
     // under its own hip so the partners have room to bend past each other.
     const sideways = ankle.clone().sub(hip).dot(hipLeft);
     const direction = forwardOf(f.feet.L.heading);
-    const pole = hip.clone().add(direction).addScaledVector(hipLeft, (hip===lHip?.30:-.065+.22*smoothstep((-sideways-.04)/.18)) - .04*Math.tanh(sideways/.15));
+    const pole = hip.clone().add(direction).addScaledVector(hipLeft, (hip===lHip?.27:-.06) - .04*Math.tanh(sideways/.15));
     // Shoe separation can put the ankle just beyond reach. Shorten
     // the reach along the floor so a crossing foot doesn't pop up.
     const limit = p.thigh + p.shin - .001;
