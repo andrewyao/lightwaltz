@@ -8,6 +8,8 @@ export interface FootState {
   support: number;
   /** Zero at either end of the step, one halfway through the brush. */
   swing: number;
+  /** Share of the way from the last footprint to the next. */
+  progress: number;
   /** Positive for a pointed toe, negative for a heel lead. */
   pitch: number;
   /** Flexion reserved for this leg as it accepts weight or folds to pass. */
@@ -114,6 +116,7 @@ function feetAt(
   const support = receiving ? load : release;
   const free = {
     pos,
+    progress: v,
     heading: lerp(left ? step.before.headingL : step.before.headingR, step.footHeading, step.hold ? smoothstep(phase) : v),
     swing,
     support,
@@ -124,6 +127,7 @@ function feetAt(
     pos: left ? step.before.R : step.before.L,
     heading: lerp(step.bodyFrom.heading, step.bodyTo.heading, smoothstep(phase)),
     swing: 0,
+    progress: 0,
     support: 1 - support,
     pitch: landing && !receiving ? contactPitch(landing) * release : 0,
     bend: landing && !receiving ? .48 * cushion : 0,
@@ -256,7 +260,7 @@ export function transferBeat(ev: StepEvent): number {
   return lerp(ev.t0, ev.t0 + actionBeats(ev), fraction);
 }
 
-export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; lady: DancerFrame } {
+export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; lady: DancerFrame; swinging: number; takeoff: number } {
   const ev = tl.events[i]!;
   const t = lerp(ev.t0, ev.t1, u);
   // As weight transfers, release the old supporting foot into the
@@ -296,6 +300,8 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
   const twist = bearing + 0.34 + 0.6 * lead;
   const shared = { rise, compression, stride, promenade };
   return {
+    swinging: swingStep === ev ? i : i + 1,
+    takeoff,
     man: { ...shared, body: man, feet: feet('man', man), sway, twist },
     lady: { ...shared, body: lady, feet: feet('lady', lady), sway: -sway, twist: twist + 0.8 * (Math.PI - facing) },
   };
