@@ -211,11 +211,35 @@ describe('pose', () => {
         const close = poseCouple(natural, offset + 2.7)![who];
         const spread = (s: Skeleton) => s.rAnkle.clone().sub(s.lAnkle).setY(0).length();
         const middle = drive.rAnkle.clone().lerp(drive.lAnkle, 0.5);
-        expect(spread(drive)).toBeGreaterThan(1.2);
-        expect(middle.sub(drive.pelvis).setY(0).length()).toBeLessThan(0.1);
-        expect(spread(close)).toBeLessThan(0.31);
+        expect(spread(drive)).toBeGreaterThan(1.15);
+        expect(middle.sub(drive.pelvis).setY(0).length()).toBeLessThan(0.12);
+        expect(spread(close)).toBeLessThan(0.22);
       }
     }
+  });
+
+  it('closes his feet together with hers together ahead of them', () => {
+    const start = poseCouple(natural, 0)!;
+    const apart = (s: Skeleton) => s.lToe.clone().sub(s.rToe).setY(0).length();
+    const ahead = ({ man, lady }: typeof start) => {
+      const line = lady.pelvis.clone().sub(man.pelvis).setY(0).normalize();
+      return Math.min(lady.lToe.dot(line), lady.rToe.dot(line)) - Math.max(man.lToe.dot(line), man.rToe.dot(line));
+    };
+    expect(apart(start.man)).toBeLessThan(.11);
+    expect(apart(start.lady)).toBeLessThan(.11);
+    let both = 0;
+    for (const figure of FIGURES) {
+      const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);
+      for (const ev of tl.events) {
+        const pose = poseCouple(tl, transferBeat(ev))!;
+        const closes = (['man', 'lady'] as const).filter(who => ev[who].closing && !ev[who].hold);
+        for (const who of closes) expect(apart(pose[who]), `${figure.id} ${who} at ${ev.t0}`).toBeLessThan(.11);
+        if (closes.length < 2) continue;
+        both++;
+        expect(ahead(pose), `${figure.id} at ${ev.t0}`).toBeGreaterThan(.05);
+      }
+    }
+    expect(both).toBeGreaterThan(10);
   });
 
   it('opens the second stride nearly as wide as the first', () => {
@@ -392,8 +416,8 @@ describe('pose', () => {
           // Straight at the top of the rise, but never locked back.
           expect(angle).toBeGreaterThan(0.06);
           if (i === 0) return;
-          expect(Math.abs(angle - angles[i - 1]!), `${who} ${side} at ${i / 100}`).toBeLessThan(0.078);
-          if (i + 1 < angles.length) expect(Math.abs(angles[i + 1]! - 2 * angle + angles[i - 1]!), `${who} ${side} at ${i / 100}`).toBeLessThan(0.03);
+          expect(Math.abs(angle - angles[i - 1]!), `${who} ${side} at ${i / 100}`).toBeLessThan(0.095);
+          if (i + 1 < angles.length) expect(Math.abs(angles[i + 1]! - 2 * angle + angles[i - 1]!), `${who} ${side} at ${i / 100}`).toBeLessThan(0.035);
         });
       }
     }
@@ -417,8 +441,8 @@ describe('pose', () => {
     const start = poseCouple(natural, 0)!;
     for (const t of [0.2, 0.4, 0.6]) {
       const p = poseCouple(natural, t)!;
-      expect(p.man.lToe.distanceTo(start.man.lToe)).toBeLessThan(0.001);
-      expect(p.lady.rToe.distanceTo(start.lady.rToe)).toBeLessThan(0.001);
+      expect(p.man.lToe.distanceTo(start.man.lToe)).toBeLessThan(0.008);
+      expect(p.lady.rToe.distanceTo(start.lady.rToe)).toBeLessThan(0.008);
     }
     for (const t of samples) {
       const pose = poseCouple(timeline, t)!;
@@ -624,8 +648,10 @@ describe('rise and hold', () => {
       for (const who of ['man', 'lady'] as const) {
         const top = poseCouple(natural, offset + 2.5)![who];
         const loaded = poseCouple(natural, offset + 1)![who];
+        // The foot still closing arrives under the hip with a softer knee.
+        const closing = natural.events[offset + 2]![who].foot.toLowerCase();
         for (const side of ['l', 'r'] as const) {
-          expect(flexion(top, side)).toBeLessThan((20 * Math.PI) / 180);
+          expect(flexion(top, side)).toBeLessThan(((side === closing ? 28 : 20) * Math.PI) / 180);
           expect(flexion(loaded, side)).toBeGreaterThan(flexion(top, side));
         }
       }

@@ -7,7 +7,7 @@ import { WAIST_HEIGHT } from './torso';
 import { Vector3 } from 'three';
 import { eventAt, type StepEvent, type Timeline } from './choreography';
 import type { Foot } from '../model/types';
-import { add, clamp, dir, EIGHTH, lerp, lerp2, scale, smoothstep, sub, wrapAngle, type Body, type Vec2 } from './geometry';
+import { add, clamp, dir, dist, EIGHTH, lerp, lerp2, scale, smoothstep, sub, wrapAngle, type Body, type Vec2 } from './geometry';
 import { frames, transferBeat, type DancerFrame, type FootState } from './swing';
 
 export const JOINTS = [
@@ -374,33 +374,26 @@ function promenadeDirection(timeline: Timeline, i: number, heading: number) {
   return forwardOf(heading + EIGHTH);
 }
 
+/** Keeps each dancer's own shoes side by side, the left one on the left. */
 function constrain(man: Stance, lady: Stance) {
-  const left = man.left;
-  const tracks = [[man.L, man.lHip, MAN], [lady.R, lady.rHip, LADY], [man.R, man.rHip, MAN], [lady.L, lady.lHip, LADY]] as const;
-  const spread = man.L.ankle.clone().sub(man.R.ankle).dot(left);
-  const gap = .096 + .065*smoothstep((spread-.22)/.68);
-  const centre = man.pelvis.clone().lerp(lady.pelvis,.5).dot(left);
-  const x = tracks.map(([t],i)=>t.ankle.dot(left)-centre+(i-1.5)*gap);
-  const lane = x.map((v,i) => {
-    for(let j=0;j<i;j++) v=Math.min(v,Math.max(0,x[j]!));
-    for(let j=i+1;j<4;j++) v=Math.max(v,Math.min(0,x[j]!));
-    return v;
-  });
-  tracks.forEach(([{ankle,toe,forward},hip,p],i)=>{
-    const shift=lane[i]!-x[i]!;
-    const prev = ankle.distanceToSquared(hip);
-    ankle.addScaledVector(left,shift);
-    toe.addScaledVector(left,shift);
-    const diff=ankle.distanceToSquared(hip)-prev;
-    const length = toe.distanceTo(ankle);
-    const height = hip.y - Math.sqrt((hip.y-ankle.y)**2-diff);
-    const max = TOE_HEIGHT + length*Math.sin(p===LADY?1.05:.96);
-    const min = p.ankle + .004;
-    if(ankle.y>=min && toe.y<TOE_HEIGHT+.0001){
-      ankle.y=lerp(ankle.y,clamp(height,min,max),smoothstep((ankle.y-min)/.02));
-      toe.copy(ankle).addScaledVector(forward,Math.sqrt(length**2-(ankle.y-TOE_HEIGHT)**2)).setY(TOE_HEIGHT);
+  for (const [s, p] of [[man, MAN], [lady, LADY]] as const) {
+    const spread = s.L.ankle.clone().sub(s.R.ankle).dot(s.left);
+    const apart = Math.max(0, SHOE_GAP - spread) / 2;
+    for (const [{ ankle, toe, forward }, hip, shift] of [[s.L, s.lHip, apart], [s.R, s.rHip, -apart]] as const) {
+      const prev = ankle.distanceToSquared(hip);
+      ankle.addScaledVector(s.left, shift);
+      toe.addScaledVector(s.left, shift);
+      const diff = ankle.distanceToSquared(hip) - prev;
+      const length = toe.distanceTo(ankle);
+      const height = hip.y - Math.sqrt((hip.y - ankle.y) ** 2 - diff);
+      const max = TOE_HEIGHT + length * Math.sin(p === LADY ? 1.05 : .96);
+      const min = p.ankle + .004;
+      if (ankle.y >= min && toe.y < TOE_HEIGHT + .0001) {
+        ankle.y = lerp(ankle.y, clamp(height, min, max), smoothstep((ankle.y - min) / .02));
+        toe.copy(ankle).addScaledVector(forward, Math.sqrt(length ** 2 - (ankle.y - TOE_HEIGHT) ** 2)).setY(TOE_HEIGHT);
+      }
     }
-  });
+  }
 }
 
 /** The way the couple's hips and shoes face, as the man's heading. */
@@ -410,8 +403,13 @@ function floorHeading(man: DancerFrame, lady: DancerFrame) {
   return yaw + clamp(Math.asin(turn),-.04,.04)*(1-smoothstep((Math.abs(turn)-.1)/.55));
 }
 
+/** How far each dancer's feet stand back from the hips, so the partners' toes meet instead of overlapping. */
+const SET_BACK = .055;
+
 function tracks(man: DancerFrame, lady: DancerFrame, heading: number) {
   const x = -Math.sin(heading), y = Math.cos(heading);
+  const back = ({ feet: { L, R } }: DancerFrame) => SET_BACK * (1 - smoothstep((dist(L.pos, R.pos) - .2) / .5));
+  const setBack = { man: back(man), lady: back(lady) };
   const lateral = (foot: FootState) => x * foot.pos.x + y * foot.pos.y;
   const place = (foot: FootState, at: number, yaw: number) => {
     const delta = at - lateral(foot);
@@ -420,6 +418,7 @@ function tracks(man: DancerFrame, lady: DancerFrame, heading: number) {
     const fwd = ((foot.pos.x-pos.x)*y - (foot.pos.y-pos.y)*x)*side*.78 + .007 * smoothstep(foot.pitch/.09)*(yaw===heading?1:-1);
     foot.pos.x-=y*fwd;
     foot.pos.y+=x*fwd;
+    foot.pos = sub(foot.pos, scale(dir(yaw), setBack[yaw === heading ? 'man' : 'lady']));
     foot.heading = yaw;
   };
   const a = (lateral(man.feet.L) + lateral(lady.feet.R)) / 2;
@@ -427,8 +426,8 @@ function tracks(man: DancerFrame, lady: DancerFrame, heading: number) {
   const mid = (x*(man.body.pos.x+lady.body.pos.x) + y*(man.body.pos.y+lady.body.pos.y))/2;
   const centre = mid + clamp((a+b)/2-mid,-.17,.17) - .09*man.sway*man.rise;
   const side = smoothstep((a-b-.19)/.75);
-  const width = Math.max(.102, (a-b)/2 + .18 * side);
-  const half = .051 + .033*side;
+  const width = Math.max(SHOE_GAP / 2, (a-b)/2 + .18 * side);
+  const half = .04;
   place(man.feet.L, centre + width + half, heading);
   place(lady.feet.R, centre + width - half, heading + Math.PI);
   place(man.feet.R, centre - width + half, heading);
@@ -494,11 +493,16 @@ interface Shoe extends Print {
   foot: Foot;
   /** How far this shoe may give way. One already standing can't move. */
   free: number;
+  /** The other foot closes to this one next, so keep room for both. */
+  pair?: boolean;
 }
 
-// Across the couple from the leader's left, his and her shoes alternate.
+// Across the couple from the leader's left, the order in which shoes pass.
 const LANE = { man: { L: 3, R: 1 }, lady: { L: 0, R: 2 } };
+/** Between the centres of two shoes standing side by side. */
 const SHOE_GAP = .096;
+/** Centres of the discs that cover a shoe, measured back from the ball. */
+const SOLE = [-.022, .05, .12, .19];
 /** Reach of a standing shoe's pull on one landing beside it, in metres. */
 const NEAR = .2;
 /** How far the heel may lift to keep a standing shoe in reach. */
@@ -506,30 +510,40 @@ const HEEL_LIFT = .06;
 /** Share of a swing spent leaving one print, and again settling on the next. */
 const EASE = .5;
 
-/** Parts the free shoes from the others across the lanes, given which way the hips face. */
-function separate(shoes: readonly Shoe[], hips: number, crossing = Infinity) {
+/**
+ * Parts the free shoes from the others, given which way the hips face.
+ * Standing partners part fore and aft when that is shorter, so each can close.
+ * A passing shoe has to go by on its own side.
+ */
+function separate(shoes: readonly Shoe[], hips: number, passing = false) {
   const dot = (a: Vec2, b: Vec2) => a.x * b.x + a.y * b.y;
   const ahead = dir(hips), across = dir(hips + Math.PI / 2);
-  const sole = (s: Shoe) => {
-    const facing = dir(s.heading);
-    return [0, -.07, -.14, -.2].map(d => add(s.ball, scale(facing, d)));
+  const sole = (s: Shoe, mate: boolean) => {
+    const beside = scale(dir(s.heading + Math.PI / 2), s.foot === 'L' ? -SHOE_GAP : SHOE_GAP);
+    const own = SOLE.map(d => sub(s.ball, scale(dir(s.heading), d)));
+    return mate ? [...own, ...own.map(p => add(p, beside))] : own;
   };
   for (const [i, a] of shoes.entries()) {
     for (const b of shoes.slice(i + 1)) {
       if (!a.free && !b.free) continue;
       const side = Math.sign(LANE[a.who][a.foot] - LANE[b.who][b.foot]);
-      let push = 0;
-      for (const p of sole(a)) for (const q of sole(b)) {
-        const apart = sub(p, q);
-        const along = Math.abs(dot(apart, ahead));
-        const need = SHOE_GAP * (1 - smoothstep((along - .03) / .12));
-        const gap = side * dot(apart, across);
-        // A shoe already passing on the far side carries on that way.
-        if (need) push = Math.max(push, (need - gap) * (1 - smoothstep(-gap / crossing)));
+      const partners = a.who !== b.who;
+      const closing = partners && (a.pair || b.pair);
+      let aside = 0, apart = 0;
+      for (const p of sole(a, partners && !!a.pair)) for (const q of sole(b, partners && !!b.pair)) {
+        const d = sub(p, q), along = dot(d, ahead), lateral = side * dot(d, across);
+        const clear = (x: number) => Math.sqrt(Math.max(0, SHOE_GAP ** 2 - x ** 2));
+        if (clear(along)) {
+          const push = clear(along) - lateral;
+          aside = Math.max(aside, passing ? push * (1 - smoothstep(-lateral / SHOE_GAP)) : push);
+        }
+        if (clear(lateral)) apart = Math.max(apart, clear(lateral) + along);
       }
-      const share = side * push * Math.max(a.free, b.free) / (a.free + b.free);
-      a.ball = add(a.ball, scale(across, share * a.free));
-      b.ball = add(b.ball, scale(across, -share * b.free));
+      // Shoes are listed his then hers, and she stands ahead of him.
+      const push = partners && !passing && (closing || apart < aside) ? scale(ahead, -apart) : scale(across, side * aside);
+      const total = a.free + b.free;
+      a.ball = add(a.ball, scale(push, a.free / total));
+      b.ball = sub(b.ball, scale(push, b.free / total));
     }
   }
 }
@@ -567,21 +581,35 @@ function footprints(timeline: Timeline) {
     const t = transferBeat(ev);
     const { print, heading } = lanes(framesAt(timeline, t));
     const through = stepsThrough(ev);
+    const next = events[i + 1];
+    // Set the supporting foot for a close where the pair will finish.
+    const closed = next && (next.man.closing || next.lady.closing) ? lanes(framesAt(timeline, transferBeat(next))) : undefined;
     // A closing or crossing foot belongs beside the other, whatever the reach.
     const tight = ['close', 'crossBehind', 'crossFront'].includes(String(ev.step.dir));
     const shoes = ROLES.flatMap(who => (['L', 'R'] as const).map((foot): Shoe => {
       const free = Number(ev[who].foot === foot && !ev[who].hold);
       const laned = print(who, foot);
       if (!free) return { ...standingPrint(timeline, out[who], who, foot, i), who, foot, free };
-      const ball = through ? add(ev[who].footTo, scale(dir(laned.heading), SIZE[who].foot)) : laned.ball;
-      return { ball, heading: laned.heading, who, foot, free };
+      if (ev[who].closing) {
+        const other = foot === 'L' ? 'R' : 'L';
+        const beside = standingPrint(timeline, out[who], who, other, i);
+        // Stay within the turn a standing shoe can hold without swivelling.
+        const hips = hipsOf(who, heading);
+        const facing = hips - clamp(wrapAngle(hips - beside.heading), .2 - HIP_TURN, HIP_TURN - .2);
+        const left = dir(facing + Math.PI / 2);
+        return { ball: add(beside.ball, scale(left, foot === 'L' ? SHOE_GAP : -SHOE_GAP)), heading: facing, who, foot, free: 0 };
+      }
+      const pair = !!next && next[who].closing && next[who].foot !== foot && !next[who].hold;
+      const ball = through ? add(ev[who].footTo, scale(dir(laned.heading), SIZE[who].foot))
+        : closed && pair ? closed.print(who, foot).ball : laned.ball;
+      return { ball, heading: laned.heading, who, foot, free, pair };
     }));
-    const next = events[i + 1];
-    const stance = next ? [.5, 1].map(u => {
-      const f = framesAt(timeline, lerp(t, transferBeat(next), u));
+    const liftOff = next ? transferBeat(next) : timeline.beats;
+    const stance = [.5, 1].map(u => {
+      const f = framesAt(timeline, lerp(t, liftOff, u));
       const hips = floorHeading(f.man, f.lady);
       return { hips, targets: stances(f, hips) };
-    }) : [];
+    });
     if (!through) {
       // Keep the charted spacing from any shoe already standing nearby.
       for (const shoe of shoes) {
@@ -601,12 +629,12 @@ function footprints(timeline: Timeline) {
         for (const shoe of shoes) {
           if (shoe.free && ev[shoe.who].weight && !tight) for (const { hips, targets } of stance) withinReach(shoe, targets[shoe.who], hips);
         }
-        separate(shoes, heading);
-        // The shoes landing together then swivel side by side.
-        for (const { hips } of stance) {
-          const pair = shoes.filter(s => s.free).map(s => ({ ...s, heading: swivel(s.heading, hipsOf(s.who, hips)) }));
-          separate(pair, hips);
-          for (const { who, foot, ball } of pair) shoes.find(s => s.who === who && s.foot === foot)!.ball = ball;
+        // The standing shoes then swivel side by side. Only by the end of
+        // the turn is the closing foot there too.
+        for (const [k, hips] of [heading, ...stance.map(s => s.hips)].entries()) {
+          const turned = shoes.map(s => ({ ...s, pair: s.pair && k === stance.length, heading: swivel(s.heading, hipsOf(s.who, hips)) }));
+          separate(turned, hips);
+          turned.forEach(({ ball }, k) => { shoes[k]!.ball = ball; });
         }
       }
     }
@@ -765,20 +793,22 @@ function detours(timeline: Timeline, f: Frames) {
       const free = Number(ev[who].foot === foot && !ev[who].hold && k > 0 && k < KNOTS);
       return { who, foot, free, ball: { x: toe.x, y: -toe.z }, heading: at[who].feet[foot].heading };
     }));
-    const planned = shoes.map(s => s.ball);
-    if (!stepsThrough(ev)) for (let pass = 0; pass < 4; pass++) separate(shoes, heading, SHOE_GAP);
-    return (who: Role) => {
-      const i = shoes.findIndex(s => s.who === who && s.foot === ev[who].foot);
-      return sub(shoes[i]!.ball, planned[i]!);
-    };
+    return { shoes, heading };
   });
-  // Ease into and out of each detour, with none at either print.
-  const smooth = (who: Role) => {
-    const path = raw.map(at => at(who));
-    return path.map((p, k) => k === 0 || k === KNOTS ? p
+  const none = () => raw.map((): Vec2 => ({ x: 0, y: 0 }));
+  let out = { man: none(), lady: none() };
+  if (!stepsThrough(ev)) for (let round = 0; round < 4; round++) {
+    const parted = { man: none(), lady: none() };
+    raw.forEach(({ shoes, heading }, k) => {
+      const moved = shoes.map(s => ({ ...s, ball: s.free ? add(s.ball, out[s.who][k]!) : s.ball }));
+      for (let pass = 0; pass < 4; pass++) separate(moved, heading, true);
+      moved.forEach((s, n) => { if (s.free) parted[s.who][k] = sub(s.ball, shoes[n]!.ball); });
+    });
+    // Ease into and out of each detour, with none at either print.
+    const smooth = (path: Vec2[]) => path.map((p, k) => k === 0 || k === KNOTS ? p
       : add(scale(p, .5), scale(add(path[k - 1]!, path[k + 1]!), .25)));
-  };
-  const out = { man: smooth('man'), lady: smooth('lady') };
+    out = { man: smooth(parted.man), lady: smooth(parted.lady) };
+  }
   cache.set(f.swinging, out);
   return out;
 }

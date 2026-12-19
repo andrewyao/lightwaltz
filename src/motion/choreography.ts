@@ -116,6 +116,8 @@ export interface DancerStep {
   weight: boolean;
   /** The dancer stands still: the foot stays where it is. */
   hold: boolean;
+  /** The foot finishes beside the other one. */
+  closing: boolean;
   footFrom: Vec2;
   footTo: Vec2;
   /** Facing of the foot once placed. */
@@ -257,6 +259,7 @@ function placeFoot(feet: Feet, step: Step, from: Body, to: Body, closing: boolea
     contact: rolling ? (along > 0 ? 'heel' : 'toe') : 'neutral',
     weight: step.weight,
     hold: step.manHolds,
+    closing,
     footFrom: feet[step.foot],
     footTo,
     footHeading: to.heading,
