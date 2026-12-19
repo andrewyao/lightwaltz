@@ -4,8 +4,9 @@ import { add, clamp, dir, dist, lerp, lerp2, local, scale, smoothstep, type Body
 export interface FootState {
   pos: Vec2;
   heading: number;
-  lift: number;
-  /** Zero during support, one halfway through a free swing. */
+  /** Share of the dancer's weight carried by this shoe. */
+  support: number;
+  /** Zero at either end of the step, one halfway through the brush. */
   swing: number;
   /** Positive for a pointed toe, negative for a heel lead. */
   pitch: number;
@@ -71,7 +72,7 @@ function travel(tl: Timeline, t: number) {
   // The hips settle inside the foot tracks in close hold. Keep the
   // charted foot placements and path unchanged.
   const bearing = Math.atan2(left, forward);
-  const offset = scale(dir(heading + bearing), 0.252);
+  const offset = scale(dir(heading + bearing + .22), 0.242);
   const man = { pos: add(centre, scale(offset, -0.5)), heading };
   const lady = { pos: add(centre, scale(offset, 0.5)), heading: heading + facing };
   return { man, lady, facing, bearing };
@@ -81,40 +82,51 @@ function travel(tl: Timeline, t: number) {
 // reads as still free when it steps again with the same foot.
 const TOE_TOUCH = 0.3;
 
-function feetAt(step: DancerStep, u: number, body: Body, fromTouch: boolean): DancerFrame['feet'] {
+function contactPitch(step: DancerStep) {
+  return step.contact === 'heel' ? -.12 : step.contact === 'toe' ? .09 : 0;
+}
+
+function feetAt(
+  step: DancerStep, phase: number, body: Body, fromTouch: boolean,
+  landing: DancerStep | undefined, load: number,
+): DancerFrame['feet'] {
   const left = step.foot === 'L';
+  // The old support releases gradually. Let the pelvis travel first,
+  // then catch up to the same footprint without delaying the beat.
+  const release = landing && landing.foot !== step.foot ? 1 - load : 0;
+  const u = step.hold ? 0 : phase * (1 - release ** 2);
   const v = smoothstep(u);
-  const touch = lerp(fromTouch ? 1 : 0, step.hold ? (fromTouch ? 1 : 0) : step.weight ? 0 : 1, v);
+  const touch = lerp(fromTouch ? 1 : 0, step.weight ? 0 : 1, v);
   const swing = Math.sin(Math.PI * u);
   // Fold the trailing knee before the foot passes the body. As that
   // leg reaches, the other knee absorbs the weight over a flat foot.
   const fold = smoothstep(u / 0.34) * (1 - smoothstep((u - 0.34) / 0.49));
-  const load = smoothstep(u / 0.29) * (1 - smoothstep((u - 0.29) / 0.71));
+  const cushion = load * (1 - smoothstep((phase - 0.29) / 0.71));
   const moving = lerp2(step.footFrom, step.footTo, v);
   const length = dist(step.footFrom, step.footTo);
-  // Keep the brush light so the free foot can reach ahead of the hips.
-  const brush = swing ** 2 * smoothstep((length - 0.38) / 0.45);
+  // Brush past the standing leg on the way to the next footprint.
+  const brush = swing ** 2 * smoothstep((length - 0.38) / 0.45) * smoothstep(Math.abs(Math.sin(body.heading - Math.atan2(step.footTo.y-step.footFrom.y,step.footTo.x-step.footFrom.x)))/.45);
   const pos = lerp2(moving, local(body, 0, left ? FOOT_HALF_WIDTH : -FOOT_HALF_WIDTH), brush * 0.14);
-  const fwd = dir(step.bodyFrom.heading);
-  const dx = step.bodyTo.pos.x - step.bodyFrom.pos.x;
-  const dy = step.bodyTo.pos.y - step.bodyFrom.pos.y;
-  const drive = clamp((dx * fwd.x + dy * fwd.y) / 0.4, -1, 1);
-  const reach = smoothstep((u - 0.23) / 0.42) * (1 - smoothstep((u - 0.7) / 0.3));
+  const reach = smoothstep((u - .28) / .52);
+  // On the final step there may be no subsequent swing. Continue the
+  // receiving foot's roll through the same loading interval either way.
+  const receiving = landing?.foot === step.foot;
+  const support = receiving ? load : release;
   const free = {
     pos,
-    heading: lerp(left ? step.before.headingL : step.before.headingR, step.footHeading, v),
+    heading: lerp(left ? step.before.headingL : step.before.headingR, step.footHeading, step.hold ? smoothstep(phase) : v),
     swing,
-    lift: fold * Math.min(0.027, length * 0.06),
-    pitch: reach * (drive < 0 ? -0.17 : -0.16) * drive + TOE_TOUCH * touch,
+    support,
+    pitch: reach * contactPitch(step) * (1 - support) + TOE_TOUCH * touch,
     bend: (fold + 0.55 * swing ** 2) * smoothstep(length / 0.68),
   };
   const planted = {
     pos: left ? step.before.R : step.before.L,
-    heading: lerp(step.bodyFrom.heading, step.bodyTo.heading, v),
+    heading: lerp(step.bodyFrom.heading, step.bodyTo.heading, smoothstep(phase)),
     swing: 0,
-    lift: 0,
-    pitch: 0,
-    bend: 0.48 * load,
+    support: 1 - support,
+    pitch: landing && !receiving ? contactPitch(landing) * release : 0,
+    bend: landing && !receiving ? .48 * cushion : 0,
   };
   return left ? { L: free, R: planted } : { L: planted, R: free };
 }
@@ -247,27 +259,33 @@ export function transferBeat(ev: StepEvent): number {
 export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; lady: DancerFrame } {
   const ev = tl.events[i]!;
   const t = lerp(ev.t0, ev.t1, u);
-  // The foot arrives ahead of the weight. Sample a little further along
-  // the same turn for the ribcage so the frame leads the hips.
-  const delay = .14 * (1 - Math.max(0, 1 - t / .55) ** 3) * smoothstep((tl.beats - t) / 0.5);
-  const { man, lady, facing, bearing } = travel(tl, t - delay);
-  const ahead = travel(tl, Math.min(tl.beats, t + 0.27));
   // As weight transfers, release the old supporting foot into the
   // following swing. Use one clock for both feet, including syncopations.
   const next = tl.events[i + 1];
   const previous = tl.events[i - 1];
-  const swingStep = t >= transferBeat(ev) && next ? next : ev;
+  const contact = t >= transferBeat(ev) ? ev : previous;
+  const load = contact ? smoothstep((t - transferBeat(contact)) / (.26 * actionBeats(contact))) : 1;
+  const swingStep = contact === ev && next ? next : ev;
   const prev = swingStep === ev ? previous : ev;
   // The trailing foot stays where it is until a held step is nearly over.
   const takeoff = prev ? Math.max(transferBeat(prev), held(prev) ? prev.t1 - 0.4 : 0) : swingStep.t0;
   const landing = transferBeat(swingStep);
   const phase = clamp((t - takeoff) / (landing - takeoff), 0, 1);
-  // Look past holds to the foot's last real movement.
-  const touched = (who: 'man' | 'lady') => {
+  // Both hips advance together as the standing leg loads, before the
+  // free shoe passes. Ease back to the chart timing by the next contact.
+  const push = prev?.man.weight && prev.lady.weight && !held(prev)
+    ? .03 * (landing - takeoff) * load * Math.sin(Math.PI * phase) ** 2 : 0;
+  const delay = .14 * smoothstep(t / .6) * smoothstep((tl.beats - t) / .5);
+  const { man, lady, facing, bearing } = travel(tl, t - delay + push);
+  const ahead = travel(tl, Math.min(tl.beats, t + .27));
+  const feet = (who: 'man' | 'lady', body: Body) => {
+    // A touch or a hold leaves the current supporting leg loaded.
     let k = swingStep === ev ? i - 1 : i;
     while (k >= 0 && tl.events[k]![who].hold) k--;
     const last = tl.events[k]?.[who];
-    return !!last && !last.weight && last.foot === swingStep[who].foot;
+    const touched = !!last && !last.weight && last.foot === swingStep[who].foot;
+    const landed = contact?.[who].weight ? contact[who] : undefined;
+    return feetAt(swingStep[who], phase, body, touched, landed, load);
   };
   const { rise, compression, stride, sway, contra } = swingAt(tl, t);
   const lead = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.55, -0.55, 0.55);
@@ -278,7 +296,7 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
   const twist = bearing + 0.34 + 0.6 * lead;
   const shared = { rise, compression, stride, promenade };
   return {
-    man: { ...shared, body: man, feet: feetAt(swingStep.man, phase, man, touched('man')), sway, twist },
-    lady: { ...shared, body: lady, feet: feetAt(swingStep.lady, phase, lady, touched('lady')), sway: -sway, twist: twist + 0.8 * (Math.PI - facing) },
+    man: { ...shared, body: man, feet: feet('man', man), sway, twist },
+    lady: { ...shared, body: lady, feet: feet('lady', lady), sway: -sway, twist: twist + 0.8 * (Math.PI - facing) },
   };
 }

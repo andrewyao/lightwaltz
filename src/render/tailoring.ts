@@ -1,6 +1,6 @@
 import { WAIST_HEIGHT, bodice, section, torsoFrame, type Ring } from '../motion/torso';
 import * as THREE from 'three';
-import { LADY, MAN, TOE_HEIGHT, type Skeleton } from '../motion/pose';
+import { HEEL_CAP, HEEL_OFFSET, LADY, MAN, TOE_HEIGHT, type Skeleton } from '../motion/pose';
 
 export const fabric = (color: number, roughness = 0.6) => new THREE.MeshStandardMaterial({ color, roughness });
 // A small repeating twill softens highlights on tailored fabric at close range.
@@ -425,7 +425,7 @@ export class Shoe extends THREE.Group {
 
   constructor(man: boolean, material: THREE.Material) {
     super();
-    const { foot, ankle } = man ? MAN : LADY;
+    const { foot, ankle, heelRadius } = man ? MAN : LADY;
     this.flat = Math.atan2(ankle - TOE_HEIGHT, foot);
     const sole = fabric(man ? 0x090b14 : 0x95613d);
     // Sections along the last from heel to toe. The sole follows the
@@ -452,8 +452,9 @@ export class Shoe extends THREE.Group {
       strap.position.y = .018;
       this.add(strap);
     }
-    const heel = new THREE.Mesh(new THREE.CylinderGeometry(0.033 * w, man ? 0.034 : 0.009, ankle - 0.035, 20), man ? sole : material);
-    heel.position.set(0, -(ankle + 0.036) / 2, -0.009);
+    const heelHeight = ankle - .035;
+    const heel = new THREE.Mesh(new THREE.CylinderGeometry(0.033 * w, heelRadius, heelHeight, 20), man ? sole : material);
+    heel.position.set(0, heelHeight / 2 - ankle - HEEL_CAP, -HEEL_OFFSET);
     heel.castShadow = true;
     this.add(heel);
   }

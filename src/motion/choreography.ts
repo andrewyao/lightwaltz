@@ -111,6 +111,8 @@ export function manPath(figure: Figure, body: Body, adjust: Eighths = 0, positio
 
 export interface DancerStep {
   foot: Foot;
+  /** Initial roll on a travelling drive. Other steps keep their charted rise. */
+  contact: 'heel' | 'toe' | 'neutral';
   weight: boolean;
   /** The dancer stands still: the foot stays where it is. */
   hold: boolean;
@@ -235,7 +237,13 @@ function placeFoot(feet: Feet, step: Step, from: Body, to: Body, closing: boolea
   // leader's, so on a back step the follower is the one driving forward.
   const facing = dir(from.heading);
   const travel = sub(to.pos, from.pos);
-  const drive = step.count === '1' && travel.x * facing.x + travel.y * facing.y > 1;
+  const along = travel.x * facing.x + travel.y * facing.y;
+  const drive = step.count === '1' && along > 1;
+  // Footwork describes the leader. Resolve the direction separately for
+  // each partner, including forward travel together in promenade.
+  const rolling = step.weight && !closing && step.count === '1'
+    && (step.footwork === 'HT' || step.footwork === 'TH')
+    && Math.abs(along) > Math.max(.35, .6 * len(travel));
   const reach = drive ? (step.dir === 'back' ? .05 : .025) : 0;
   const under = local(close ?? to, reach, footOffset(step.foot, step.dir));
   // Close against the supporting foot, allowing a little drift on a turn.
@@ -246,6 +254,7 @@ function placeFoot(feet: Feet, step: Step, from: Body, to: Body, closing: boolea
     : closing ? add(beside, scale(drift, Math.min(1, (CLOSE_DRIFT + HEEL_TURN_DRIFT * Math.max(0, Math.abs(step.turn) - 1)) / (len(drift) || 1)))) : under;
   const out: DancerStep = {
     foot: step.foot,
+    contact: rolling ? (along > 0 ? 'heel' : 'toe') : 'neutral',
     weight: step.weight,
     hold: step.manHolds,
     footFrom: feet[step.foot],

@@ -1,14 +1,38 @@
 import { expect, test } from 'vitest';
-import { Mesh, Object3D, Raycaster, Vector3 } from 'three';
+import { Box3, Mesh, Object3D, Raycaster, Vector3 } from 'three';
 import { fitArm } from './hold';
 import { Limb } from './limbs';
 import { FIGURES } from '../data/figures';
 import { buildTimeline } from '../motion/choreography';
 import { generateRoutine, levelsUpTo, routineTimeline } from '../model/routine';
 import { LADY, MAN, poseCouple } from '../motion/pose';
-import { Bodice, fabric, Overskirt } from './tailoring';
+import { Bodice, fabric, Overskirt, Shoe } from './tailoring';
 
 const timeline = routineTimeline(generateRoutine({ seed: 6, bars: 32, levels: levelsUpTo('silver') }));
+
+test('both shoes brush the floor throughout the syllabus, including heel leads and crossings', () => {
+  const shoes = { man: new Shoe(true, fabric(0)), lady: new Shoe(false, fabric(0)) };
+  const bounds = new Box3();
+  for (const { id } of FIGURES) {
+    const tl = buildTimeline([{ figureId: id, adjust: 0 }], timeline.startMan);
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i <= tl.beats * 40; i++) {
+      const pose = poseCouple(tl, i / 40)!;
+      for (const who of ['man', 'lady'] as const) {
+        for (const side of ['l', 'r'] as const) {
+          const shoe = shoes[who];
+          shoe.fit(pose[who][`${side}Ankle`], pose[who][`${side}Toe`]);
+          // Measure the actual heel and curved sole, including their rotation.
+          const y = bounds.setFromObject(shoe, true).min.y;
+          low = Math.min(low, y);
+          high = Math.max(high, y);
+        }
+      }
+    }
+    expect(low, id).toBeGreaterThan(-1e-6);
+    expect(high, id).toBeLessThan(.003);
+  }
+});
 
 test.each([false, true])('skirt layers match after seeking (competition %s)', competition => {
   const skirt = new Overskirt(0xa51432, competition);

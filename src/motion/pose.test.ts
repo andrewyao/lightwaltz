@@ -430,6 +430,71 @@ describe('pose', () => {
     }
   });
 
+  it('starts from the standing leg and loads both receiving feet together', () => {
+    const start = poseCouple(natural, 0)!;
+    const moving = poseCouple(natural, .08)!;
+    for (const [who, foot] of [['man', 'rAnkle'], ['lady', 'lAnkle']] as const) {
+      const travel = moving[who].pelvis.x - start[who].pelvis.x;
+      expect(travel).toBeGreaterThan(moving[who][foot].x - start[who][foot].x);
+    }
+    for (const [i, ev] of natural.events.entries()) {
+      const contact = transferBeat(ev);
+      for (const [dt, weight] of [[0, 0], [.13, .5], [.26, 1]] as const) {
+        const { man, lady } = frames(natural, i, contact + dt - ev.t0);
+        expect(man.feet[ev.man.foot].support).toBeCloseTo(weight);
+        expect(lady.feet[ev.lady.foot].support).toBeCloseTo(weight);
+        expect(man.compression).toBe(lady.compression);
+        for (const dancer of [man, lady]) {
+          expect(dancer.feet.L.support + dancer.feet.R.support).toBeCloseTo(1);
+        }
+      }
+    }
+  });
+
+  it('rolls through the heel forward and delays heel lowering backward in both roles', () => {
+    for (const figureId of ['naturalTurn', 'reverseTurn'] as const) {
+      const tl = buildTimeline([{ figureId, adjust: 0 }], natural.startMan);
+      for (const i of [0, 3]) {
+        const step = tl.events[i]!;
+        const contact = transferBeat(step);
+        for (const [who, size] of [['man', MAN], ['lady', LADY]] as const) {
+          const side = step[who].foot === 'L' ? 'l' : 'r';
+          const pitch = (dt: number) => {
+            const s = poseCouple(tl, contact + dt)![who];
+            const v = s[`${side}Toe`].clone().sub(s[`${side}Ankle`]);
+            return Math.atan2(-v.y, Math.hypot(v.x, v.z)) - Math.atan2(size.ankle - TOE_HEIGHT, size.foot);
+          };
+          const forward = (who === 'man') === (i === 0);
+          const sign = forward ? -1 : 1;
+          expect(sign * pitch(0)).toBeGreaterThan(.08);
+          expect(sign * pitch(.1)).toBeGreaterThan(.04);
+          expect(sign * pitch(.1)).toBeLessThan(sign * pitch(0));
+          expect(Math.abs(pitch(.3))).toBeLessThan(.01);
+          expect(pitch(1)).toBeGreaterThan(.05);
+        }
+      }
+    }
+  });
+
+  it('keeps support on the standing foot during holds and unweighted touches', () => {
+    for (const figure of FIGURES) {
+      const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);
+      for (const [i, e] of tl.events.entries()) {
+        const t = transferBeat(e);
+        const before = poseCouple(tl, t - 1e-6)!;
+        const after = poseCouple(tl, t + 1e-6)!;
+        for (const who of ['man', 'lady'] as const) {
+          if (e[who].weight) continue;
+          const feet = frames(tl, i, .95)[who].feet;
+          expect(feet[e[who].foot].support, figure.id).toBe(0);
+          for (const toe of ['lToe', 'rToe'] as const) {
+            expect(before[who][toe].distanceTo(after[who][toe]), figure.id).toBeLessThan(.001);
+          }
+        }
+      }
+    }
+  });
+
   it('keeps the supporting heel down while lowered', () => {
     const lifts: number[] = [];
     for (let t = 0; t < timeline.beats; t += 1 / 16) {

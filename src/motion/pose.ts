@@ -6,7 +6,7 @@ import { hold, type Palm } from './hold';
 import { WAIST_HEIGHT } from './torso';
 import { Vector3 } from 'three';
 import { eventAt, type StepEvent, type Timeline } from './choreography';
-import { add, clamp, EIGHTH, lerp, scale, smoothstep, sub, type Body, type Vec2 } from './geometry';
+import { add, clamp, EIGHTH, lerp, smoothstep, sub, type Body, type Vec2 } from './geometry';
 import { frames, type DancerFrame, type FootState } from './swing';
 
 export const JOINTS = [
@@ -63,6 +63,7 @@ export interface Proportions {
   shin: number;
   ankle: number;
   foot: number;
+  heelRadius: number;
   hipHalf: number;
   torso: number;
   neck: number;
@@ -82,6 +83,7 @@ export const MAN: Proportions = {
   shin: 0.45,
   ankle: 0.08,
   foot: 0.2,
+  heelRadius: .034,
   hipHalf: 0.09,
   torso: 0.44,
   neck: 0.126,
@@ -98,6 +100,7 @@ export const LADY: Proportions = {
   shin: 0.42,
   ankle: 0.102,
   foot: 0.18,
+  heelRadius: .009,
   hipHalf: 0.085,
   torso: 0.48,
   neck: 0.11,
@@ -110,6 +113,8 @@ export const LADY: Proportions = {
 };
 
 export const TOE_HEIGHT = 0.026;
+export const HEEL_OFFSET = .009;
+export const HEEL_CAP = .0005;
 const UP = new Vector3(0, 1, 0);
 export const toWorld = (p: Vec2, height = 0): Vector3 => new Vector3(p.x, height, -p.y);
 const forwardOf = (heading: number): Vector3 => new Vector3(Math.cos(heading), 0, -Math.sin(heading));
@@ -158,7 +163,7 @@ interface Core {
 // forward lead. Keep the toe on the floor through the trailing heel release.
 function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number) {
   const forward = forwardOf(foot.heading);
-  const base = toWorld(foot.pos, p.ankle + foot.lift);
+  const base = toWorld(foot.pos, p.ankle);
   const drop = p.ankle - TOE_HEIGHT;
   const length = Math.hypot(p.foot, drop);
   const flat = Math.atan2(drop, p.foot);
@@ -169,9 +174,9 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
   const leg = Math.sqrt(p.thigh ** 2 + p.shin ** 2 + 2 * p.thigh * p.shin * Math.cos(bend));
   // A folding free leg peels the heel. A supporting foot stays flat
   // while its knee absorbs the weight.
-  const pitch = flat + Math.max(0, rise - .02) * .47 + foot.pitch * (1 - rise) + (foot.swing > 0 ? foot.bend * 0.13 : 0);
+  const pitch = flat + Math.max(0, rise - .02) * .48 + foot.pitch * (1 - rise) + (foot.swing > 0 ? foot.bend * 0.13 : 0);
   const toe = base.clone().addScaledVector(forward, p.foot);
-  toe.y = TOE_HEIGHT + foot.lift;
+  toe.y = TOE_HEIGHT;
   const ankle = base.clone();
   // The ankle moves on a circle around the toe. Intersect it with
   // the leg's reach, taking the smallest heel release that fits.
@@ -185,12 +190,13 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
   const required = Math.atan2(delta.y, back) - Math.acos(eased);
   // Blend into the release before hitting the reach limit, avoiding
   // an abrupt change in knee velocity as the heel leaves the floor.
-  const clearance = lerp(0.41, 0.19, rise);
+  const clearance = lerp(0.41, 0.19, rise) - .08 * smoothstep(foot.pitch / .09);
   const blend = Math.max(0, clearance - Math.abs(required - pitch));
   // A heel lead can't gain reach by rolling up onto the toe.
   const roll = 1 - (1 - rise) * smoothstep((back - .36) / .35);
   const release = pitch + roll * (Math.max(0, required - pitch) + blend ** 2 / (4 * clearance));
-  const angle = release < .84 ? release : .84 + .12 * Math.tanh((release - .84) / .12);
+  const cap = p===LADY ? .21 : .12;
+  const angle = release < .84 ? release : .84 + cap * Math.tanh((release - .84) / cap);
   if (angle < flat) {
     toe.copy(base).addScaledVector(forward, length * Math.cos(angle));
     toe.y -= length * Math.sin(angle);
@@ -198,12 +204,26 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
     ankle.copy(toe).addScaledVector(forward, -length * Math.cos(angle));
     ankle.y += length * Math.sin(angle);
   }
+  // Keep the heel edge on the floor through a heel lead and into flat
+  // contact. The heel cap extends half a millimetre below the sole.
+  const tilt = flat - angle;
+  const heel = HEEL_OFFSET + Math.sign(tilt) * p.heelRadius;
+  const floor = (p.ankle + HEEL_CAP) * Math.cos(tilt) + heel * Math.sin(tilt);
+  const lift = Math.max(0, floor - ankle.y);
+  ankle.y += lift;
+  toe.y += lift;
   // Retain a narrow transition at contact. Switching abruptly from
   // a swinging leg to full reach would snap the knee straight.
   const horizontal = hip.clone().sub(ankle).setY(0);
-  const reach = Math.sqrt(Math.max(0, leg * leg - (hip.y - ankle.y) ** 2));
+  // As the foot passes under the hip at full rise, ease out the
+  // requested knee fold instead of snapping to zero horizontal reach.
+  const span = leg ** 2 - (hip.y - ankle.y) ** 2;
+  const brush = .16 * foot.swing;
+  const reach = brush > 0 && span < brush ** 2
+    ? brush * Math.exp(.5 * (span / brush ** 2 - 1))
+    : Math.sqrt(Math.max(0, span));
   const excess = horizontal.length() - reach;
-  const ease = Math.hypot(.048, foot.swing * .27);
+  const ease = Math.min(reach, Math.hypot(.048, foot.swing * .27));
   if (excess > -ease) {
     const correction = excess >= ease ? excess : (excess + ease) ** 2 / (4 * ease);
     horizontal.setLength(correction);
@@ -216,8 +236,6 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
 // The stride comes from the knees. Lower the hips until both legs,
 // at a fixed share of their length, span the drive with the hips centred.
 const REACH = 0.975;
-/** How readily a weight-bearing foot gives way to the partner's, against one in the air. */
-const PLANTED_MOBILITY = 0.2;
 export function lowering(stride: number, leg: number): number {
   const half = Math.min(stride / (2 * leg), REACH * 0.9);
   return Math.max(0.08, 0.946 - Math.sqrt(REACH ** 2 - half ** 2));
@@ -227,8 +245,6 @@ interface FootTarget {
   forward: Vector3;
   ankle: Vector3;
   toe: Vector3;
-  /** How freely the foot can give way: low when it bears weight. */
-  mobility: number;
 }
 
 interface Stance {
@@ -243,36 +259,42 @@ interface Stance {
 
 /** The hips and where each foot will be placed, before the legs are solved. */
 function stance(f: DancerFrame, p: Proportions, travel: Vector3): Stance {
-  const hipLeft = leftOf(f.body.heading);
+  const hipLeft = leftOf(f.feet.L.heading);
   const leg = p.thigh + p.shin;
   const extension = 0.946 + 0.06 * f.rise - lowering(f.stride, leg) * f.compression;
   const pelvis = toWorld(f.body.pos, p.ankle + leg * extension + 0.076 * f.rise).add(travel);
   const lHip = pelvis.clone().addScaledVector(hipLeft, p.hipHalf);
   const rHip = pelvis.clone().addScaledVector(hipLeft, -p.hipHalf);
-  const target = (hip: Vector3, foot: FootState) => ({ ...footTargets(hip, foot, p, f.rise), mobility: PLANTED_MOBILITY + foot.swing ** 2 });
+  const target = (hip: Vector3, foot: FootState) => ({
+    ...footTargets(hip, foot, p, f.rise),
+
+  });
   return { pelvis, left: hipLeft, lHip, rHip, L: target(lHip, f.feet.L), R: target(rHip, f.feet.R) };
 }
 
 function core(f: DancerFrame, p: Proportions, st: Stance, leader?: Core): Core {
-  const hipLeft = leftOf(f.body.heading);
+  const hipLeft = leftOf(f.feet.L.heading);
   const heading = f.body.heading + f.twist;
   const forward = forwardOf(heading);
   const left = leftOf(heading);
   const { pelvis, lHip, rHip } = st;
-  const legIK = (hip: Vector3, { forward, ankle, toe }: FootTarget): [Vector3, Vector3, Vector3] => {
+  const legIK = (hip: Vector3, { ankle, toe }: FootTarget): [Vector3, Vector3, Vector3] => {
     // Let the foot swivel ahead of the knee. Guide the passing knee
     // under its own hip so the partners have room to bend past each other.
     const sideways = ankle.clone().sub(hip).dot(hipLeft);
-    const direction = forward.clone().lerp(forwardOf(f.body.heading), 0.9);
-    const pole = hip.clone().add(direction).addScaledVector(hipLeft, -0.48 * Math.tanh(sideways / 0.16));
-    // Shoe separation can put the ankle just beyond reach. Ease the
-    // last few millimetres so a straightening knee never locks.
+    const direction = hipLeft.clone().cross(ankle.clone().sub(hip)).negate().normalize();
+    const pole = hip.clone().add(direction).addScaledVector(hipLeft, (hip===lHip?.105:-.035) - .04*Math.tanh(sideways/.15));
+    // Shoe separation can put the ankle just beyond reach. Shorten
+    // the reach along the floor so a crossing foot doesn't pop up.
     const limit = p.thigh + p.shin - .001;
     const reach = ankle.distanceTo(hip);
     const target = ankle.clone();
-    if (reach > limit - .005) {
-      const length = limit - .005 * Math.exp((limit - .005 - reach) / .005);
-      target.lerp(hip, 1 - length / reach);
+    if (reach > limit - .002) {
+      const length = limit - .002 * Math.exp((limit - .002 - reach) / .002);
+      const vertical = hip.y - ankle.y;
+      const radius = Math.sqrt(Math.max(0, length ** 2 - vertical ** 2));
+      target.sub(hip).setY(0).setLength(radius).add(hip);
+      target.y = Math.max(ankle.y, hip.y - length);
     }
     const [knee, reached] = twoBone(hip, target, p.thigh, p.shin, pole);
     return [knee, reached, toe.clone().add(reached).sub(ankle)];
@@ -297,7 +319,7 @@ function core(f: DancerFrame, p: Proportions, st: Stance, leader?: Core): Core {
     const closed = 1 - f.promenade;
     const front = leader.left.clone().cross(axis).normalize();
     const contact = leader.pelvis.clone().addScaledVector(axis, (pelvis.y + WAIST_HEIGHT - leader.pelvis.y) / axis.y);
-    const outward = pelvis.clone().sub(leader.pelvis).setY(0).setLength(.198);
+    const outward = pelvis.clone().sub(leader.pelvis).setY(0).setLength(.198).applyAxisAngle(UP, -.22);
     outward.lerp(front.clone().multiplyScalar(.201).addScaledVector(leader.left, -.074), closed);
     waist.copy(contact).add(outward).setY(pelvis.y + WAIST_HEIGHT);
     const extension = axis.clone().multiplyScalar(Math.cos(lean))
@@ -336,64 +358,6 @@ export interface CouplePose {
   u: number;
 }
 
-// Half widths of the shoes and the gap to keep between partners' shoes.
-const FOOT_CLEARANCE = 0.046 + 0.037 + 0.005;
-const YIELD_SOFTNESS = 0.02;
-/** Shoes closer than this are treated as crossing, and push apart less. */
-const CROSSING = 0.088;
-
-function closestOnSegments(p1: Vec2, q1: Vec2, p2: Vec2, q2: Vec2): [Vec2, Vec2] {
-  const d1 = sub(q1, p1), d2 = sub(q2, p2), r = sub(p1, p2);
-  const a = d1.x * d1.x + d1.y * d1.y, e = d2.x * d2.x + d2.y * d2.y;
-  const b = d1.x * d2.x + d1.y * d2.y, c = d1.x * r.x + d1.y * r.y, f = d2.x * r.x + d2.y * r.y;
-  const denom = a * e - b * b;
-  let s = denom > 1e-9 ? clamp((b * f - c * e) / denom, 0, 1) : 0;
-  let t = (b * s + f) / e;
-  if (t < 0 || t > 1) {
-    t = clamp(t, 0, 1);
-    s = clamp((b * t - c) / a, 0, 1);
-  }
-  return [add(p1, scale(d1, s)), add(p2, scale(d2, t))];
-}
-
-/**
- * Partners' toes overlap fore and aft in closed hold, so passing feet must
- * give way, as dancers' feet do. Push overlapping shoes apart, mostly moving
- * whichever foot is in the air, and the lady's more than the man's. Two shoes
- * that cross have no direction to separate in, and it reverses as they slide
- * across each other, so the push fades out as they meet rather than snap.
- */
-function separateFeet(man: Stance, lady: Stance) {
-  const flat = (v: Vector3): Vec2 => ({ x: v.x, y: v.z });
-  const shoe = (t: FootTarget): [Vec2, Vec2] => {
-    const along = t.toe.clone().sub(t.ankle).setY(0).normalize();
-    return [flat(t.ankle.clone().addScaledVector(along, -0.05)), flat(t.toe.clone().addScaledVector(along, 0.033))];
-  };
-  const move = (t: FootTarget, by: Vec2) => {
-    t.ankle.x += by.x;
-    t.ankle.z += by.y;
-    t.toe.x += by.x;
-    t.toe.z += by.y;
-  };
-  for (const mf of [man.L, man.R]) {
-    for (const lf of [lady.L, lady.R]) {
-      const [a, b] = closestOnSegments(...shoe(mf), ...shoe(lf));
-      const apart = sub(b, a);
-      const d = Math.hypot(apart.x, apart.y);
-      const deficit = FOOT_CLEARANCE - d;
-      if (deficit <= -YIELD_SOFTNESS || d < 1e-6) continue;
-      const soft = deficit >= YIELD_SOFTNESS ? deficit : (deficit + YIELD_SOFTNESS) ** 2 / (4 * YIELD_SOFTNESS);
-      // Keep planted shoes anchored. Reapplying this correction amplifies
-      // tiny changes near a crossing into a sudden reversal of the knees.
-      const free = Math.max(mf.mobility, lf.mobility) - PLANTED_MOBILITY;
-      const push = (soft * smoothstep(d / CROSSING) * smoothstep(free / 0.25)) / d;
-      const share = (2 * lf.mobility) / (mf.mobility + 2 * lf.mobility);
-      move(lf, scale(apart, push * share));
-      move(mf, scale(apart, -push * (1 - share)));
-    }
-  }
-}
-
 // Look along the shared promenade step, including during the whisk
 // into it and the turn out. A crossing foot can move against this line.
 function promenadeDirection(timeline: Timeline, i: number, heading: number) {
@@ -408,6 +372,63 @@ function promenadeDirection(timeline: Timeline, i: number, heading: number) {
   return forwardOf(heading + EIGHTH);
 }
 
+function constrain(man: Stance, lady: Stance) {
+  const left = man.left;
+  const tracks = [[man.L, man.lHip, MAN], [lady.R, lady.rHip, LADY], [man.R, man.rHip, MAN], [lady.L, lady.lHip, LADY]] as const;
+  const spread = man.L.ankle.clone().sub(man.R.ankle).dot(left);
+  const gap = .102 + .071*smoothstep((spread-.28)/.72);
+  const centre = man.pelvis.clone().lerp(lady.pelvis,.5).dot(left);
+  const x = tracks.map(([t],i)=>t.ankle.dot(left)-centre+(i-1.5)*gap);
+  const lane = x.map((v,i) => {
+    for(let j=0;j<i;j++) v=Math.min(v,Math.max(0,x[j]!));
+    for(let j=i+1;j<4;j++) v=Math.max(v,Math.min(0,x[j]!));
+    return v;
+  });
+  tracks.forEach(([{ankle,toe,forward},hip,p],i)=>{
+    const shift=lane[i]!-x[i]!;
+    const prev = ankle.distanceToSquared(hip);
+    ankle.addScaledVector(left,shift);
+    toe.addScaledVector(left,shift);
+    const diff=ankle.distanceToSquared(hip)-prev;
+    const length = toe.distanceTo(ankle);
+    const height = hip.y - Math.sqrt((hip.y-ankle.y)**2-diff);
+    const max = TOE_HEIGHT + length*Math.sin(p===LADY?1.05:.96);
+    const min = p.ankle + .004;
+    if(ankle.y>=min && toe.y<TOE_HEIGHT+.0001){
+      ankle.y=clamp(height,min,max);
+      toe.copy(ankle).addScaledVector(forward,Math.sqrt(length**2-(ankle.y-TOE_HEIGHT)**2)).setY(TOE_HEIGHT);
+    }
+  });
+}
+
+function tracks(man: DancerFrame, lady: DancerFrame) {
+  const yaw = Math.atan2(lady.body.pos.y - man.body.pos.y, lady.body.pos.x - man.body.pos.x) + .36;
+  const turn = Math.sin((man.feet.L.heading+man.feet.R.heading)/2-yaw);
+  const heading = yaw + clamp(Math.asin(turn),-.04,.04)*(1-smoothstep((Math.abs(turn)-.1)/.55));
+  const x = -Math.sin(heading), y = Math.cos(heading);
+  const lateral = (foot: FootState) => x * foot.pos.x + y * foot.pos.y;
+  const place = (foot: FootState, at: number, yaw: number) => {
+    const delta = at - lateral(foot);
+    foot.pos = { x: foot.pos.x + x * delta, y: foot.pos.y + y * delta };
+    const pos = (yaw===heading?man:lady).body.pos;
+    const fwd = ((foot.pos.x-pos.x)*y - (foot.pos.y-pos.y)*x)*side*.72 + .007 * smoothstep(foot.pitch/.09)*(yaw===heading?1:-1);
+    foot.pos.x-=y*fwd;
+    foot.pos.y+=x*fwd;
+    foot.heading = yaw;
+  };
+  const a = (lateral(man.feet.L) + lateral(lady.feet.R)) / 2;
+  const b = (lateral(man.feet.R) + lateral(lady.feet.L)) / 2;
+  const mid = (x*(man.body.pos.x+lady.body.pos.x) + y*(man.body.pos.y+lady.body.pos.y))/2;
+  const centre = mid + clamp((a+b)/2-mid,-.17,.17) - .066*man.sway;
+  const side = smoothstep((a-b-.25)/.6);
+  const width = Math.max(.102, (a-b)/2 + .14 * side);
+  const half = .051 + .036*side;
+  place(man.feet.L, centre + width + half, heading);
+  place(lady.feet.R, centre + width - half, heading + Math.PI);
+  place(man.feet.R, centre - width + half, heading);
+  place(lady.feet.L, centre - width - half, heading + Math.PI);
+}
+
 export function poseCouple(timeline: Timeline, t: number): CouplePose | undefined {
   const i = eventAt(timeline, t);
   if (i < 0) return undefined;
@@ -417,9 +438,11 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
   // Carry both hips into the sway before solving the legs against the floor,
   // so the line inclines from the feet instead of bending at the waist.
   const travel = leftOf(f.man.body.heading + f.man.twist).multiplyScalar(.1 * f.man.sway);
+  tracks(f.man, f.lady);
   const manStance = stance(f.man, MAN, travel);
   const ladyStance = stance(f.lady, LADY, travel);
-  separateFeet(manStance, ladyStance);
+
+  constrain(manStance, ladyStance);
   const m = core(f.man, MAN, manStance);
   const l = core(f.lady, LADY, ladyStance, m);
 
