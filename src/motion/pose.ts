@@ -282,8 +282,8 @@ function core(f: DancerFrame, p: Proportions, st: Stance, leader?: Core): Core {
     // Let the foot swivel ahead of the knee. Guide the passing knee
     // under its own hip so the partners have room to bend past each other.
     const sideways = ankle.clone().sub(hip).dot(hipLeft);
-    const direction = hipLeft.clone().cross(ankle.clone().sub(hip)).negate().normalize();
-    const pole = hip.clone().add(direction).addScaledVector(hipLeft, (hip===lHip?.105:-.035) - .04*Math.tanh(sideways/.15));
+    const direction = forwardOf(f.feet.L.heading);
+    const pole = hip.clone().add(direction).addScaledVector(hipLeft, (hip===lHip?.27:-.06) - .04*Math.tanh(sideways/.15));
     // Shoe separation can put the ankle just beyond reach. Shorten
     // the reach along the floor so a crossing foot doesn't pop up.
     const limit = p.thigh + p.shin - .001;
@@ -376,7 +376,7 @@ function constrain(man: Stance, lady: Stance) {
   const left = man.left;
   const tracks = [[man.L, man.lHip, MAN], [lady.R, lady.rHip, LADY], [man.R, man.rHip, MAN], [lady.L, lady.lHip, LADY]] as const;
   const spread = man.L.ankle.clone().sub(man.R.ankle).dot(left);
-  const gap = .102 + .071*smoothstep((spread-.28)/.72);
+  const gap = .096 + .065*smoothstep((spread-.22)/.68);
   const centre = man.pelvis.clone().lerp(lady.pelvis,.5).dot(left);
   const x = tracks.map(([t],i)=>t.ankle.dot(left)-centre+(i-1.5)*gap);
   const lane = x.map((v,i) => {
@@ -395,7 +395,7 @@ function constrain(man: Stance, lady: Stance) {
     const max = TOE_HEIGHT + length*Math.sin(p===LADY?1.05:.96);
     const min = p.ankle + .004;
     if(ankle.y>=min && toe.y<TOE_HEIGHT+.0001){
-      ankle.y=clamp(height,min,max);
+      ankle.y=lerp(ankle.y,clamp(height,min,max),smoothstep((ankle.y-min)/.02));
       toe.copy(ankle).addScaledVector(forward,Math.sqrt(length**2-(ankle.y-TOE_HEIGHT)**2)).setY(TOE_HEIGHT);
     }
   });
@@ -411,7 +411,7 @@ function tracks(man: DancerFrame, lady: DancerFrame) {
     const delta = at - lateral(foot);
     foot.pos = { x: foot.pos.x + x * delta, y: foot.pos.y + y * delta };
     const pos = (yaw===heading?man:lady).body.pos;
-    const fwd = ((foot.pos.x-pos.x)*y - (foot.pos.y-pos.y)*x)*side*.72 + .007 * smoothstep(foot.pitch/.09)*(yaw===heading?1:-1);
+    const fwd = ((foot.pos.x-pos.x)*y - (foot.pos.y-pos.y)*x)*side*.78 + .007 * smoothstep(foot.pitch/.09)*(yaw===heading?1:-1);
     foot.pos.x-=y*fwd;
     foot.pos.y+=x*fwd;
     foot.heading = yaw;
@@ -419,10 +419,10 @@ function tracks(man: DancerFrame, lady: DancerFrame) {
   const a = (lateral(man.feet.L) + lateral(lady.feet.R)) / 2;
   const b = (lateral(man.feet.R) + lateral(lady.feet.L)) / 2;
   const mid = (x*(man.body.pos.x+lady.body.pos.x) + y*(man.body.pos.y+lady.body.pos.y))/2;
-  const centre = mid + clamp((a+b)/2-mid,-.17,.17) - .066*man.sway;
-  const side = smoothstep((a-b-.25)/.6);
-  const width = Math.max(.102, (a-b)/2 + .14 * side);
-  const half = .051 + .036*side;
+  const centre = mid + clamp((a+b)/2-mid,-.17,.17) - .09*man.sway*man.rise;
+  const side = smoothstep((a-b-.19)/.75);
+  const width = Math.max(.102, (a-b)/2 + .18 * side);
+  const half = .051 + .033*side;
   place(man.feet.L, centre + width + half, heading);
   place(lady.feet.R, centre + width - half, heading + Math.PI);
   place(man.feet.R, centre - width + half, heading);

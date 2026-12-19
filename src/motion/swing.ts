@@ -105,7 +105,7 @@ function feetAt(
   const moving = lerp2(step.footFrom, step.footTo, v);
   const length = dist(step.footFrom, step.footTo);
   // Brush past the standing leg on the way to the next footprint.
-  const brush = swing ** 2 * smoothstep((length - 0.38) / 0.45) * smoothstep(Math.abs(Math.sin(body.heading - Math.atan2(step.footTo.y-step.footFrom.y,step.footTo.x-step.footFrom.x)))/.45);
+  const brush = swing ** 2 * smoothstep((length - 0.38) / 0.45);
   const pos = lerp2(moving, local(body, 0, left ? FOOT_HALF_WIDTH : -FOOT_HALF_WIDTH), brush * 0.14);
   const reach = smoothstep((u - .28) / .52);
   // On the final step there may be no subsequent swing. Continue the
