@@ -218,13 +218,17 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
   const horizontal = hip.clone().sub(ankle).setY(0);
   // As the foot passes under the hip at full rise, ease out the
   // requested knee fold instead of snapping to zero horizontal reach.
-  const span = leg ** 2 - (hip.y - ankle.y) ** 2;
+  // A standing leg spends its reserve of flexion before its shoe gives way.
+  const standing = Math.max(1 - smoothstep(foot.progress / .4), smoothstep((foot.progress - .4) / .6));
+  const straight = Math.sqrt(p.thigh ** 2 + p.shin ** 2 + 2 * p.thigh * p.shin * Math.cos(lerp(.16, .1, rise)));
+  const full = lerp(leg, Math.max(leg, straight), standing);
+  const span = full ** 2 - (hip.y - ankle.y) ** 2;
   const brush = .16 * foot.swing;
   const reach = brush > 0 && span < brush ** 2
     ? brush * Math.exp(.5 * (span / brush ** 2 - 1))
     : Math.sqrt(Math.max(0, span));
   const excess = horizontal.length() - reach;
-  const ease = Math.min(reach, Math.hypot(.048, foot.swing * .27));
+  const ease = Math.min(reach, Math.hypot(lerp(.048, .03, standing), foot.swing * .27));
   if (excess > -ease) {
     const correction = excess >= ease ? excess : (excess + ease) ** 2 / (4 * ease);
     horizontal.setLength(correction);
@@ -564,6 +568,8 @@ function withinReach(shoe: Shoe, at: Stance, hips: number) {
 // so the lanes would set the foot down short of the stride.
 const stepsThrough = (ev: StepEvent) => ev.positionFrom === 'promenade' && ev.positionTo === 'promenade';
 
+const besides = (ev: StepEvent) => ['close', 'crossBehind', 'crossFront'].includes(String(ev.step.dir));
+
 const printsOf = new WeakMap<Timeline, Record<Role, Prints>>();
 
 /**
@@ -585,7 +591,7 @@ function footprints(timeline: Timeline) {
     // Set the supporting foot for a close where the pair will finish.
     const closed = next && (next.man.closing || next.lady.closing) ? lanes(framesAt(timeline, transferBeat(next))) : undefined;
     // A closing or crossing foot belongs beside the other, whatever the reach.
-    const tight = ['close', 'crossBehind', 'crossFront'].includes(String(ev.step.dir));
+    const tight = besides(ev);
     const shoes = ROLES.flatMap(who => (['L', 'R'] as const).map((foot): Shoe => {
       const free = Number(ev[who].foot === foot && !ev[who].hold);
       const laned = print(who, foot);
@@ -714,6 +720,7 @@ function ground(timeline: Timeline, f: Frames): { heading: number; lead: Vec2 } 
 /** Samples per beat of the bodies' shift, and the spread of its average in beats. */
 const RATE = 8;
 const SPREAD = .35;
+const leansOf = new WeakMap<Timeline, Vec2[]>();
 const leadsOf = new WeakMap<Timeline, Vec2[]>();
 
 /**
@@ -750,7 +757,10 @@ function carry(timeline: Timeline, f: Frames, t: number) {
   }
   const x = t * RATE, k = Math.floor(x);
   const at = (j: number) => leads[clamp(j, 0, leads.length - 1)]!;
-  const shift = spline(at(k - 1), at(k), at(k + 1), at(k + 2), x - k);
+  const leans = leansOf.get(timeline);
+  const lean = (j: number) => leans![clamp(j, 0, leans!.length - 1)]!;
+  const along = spline(at(k - 1), at(k), at(k + 1), at(k + 2), x - k);
+  const shift = leans ? add(along, spline(lean(k - 1), lean(k), lean(k + 1), lean(k + 2), x - k)) : along;
   for (const who of ROLES) f[who].body = { ...f[who].body, pos: add(f[who].body.pos, shift) };
 }
 
@@ -761,14 +771,152 @@ function spline(a: Vec2, b: Vec2, c: Vec2, d: Vec2, u: number): Vec2 {
   return { x: at(a.x, b.x, c.x, d.x), y: at(a.y, b.y, c.y, d.y) };
 }
 
-function stances(f: Frames, heading: number) {
+function stances(f: Frames, heading: number, sink = 0) {
   // Carry both hips into the sway before solving the legs against the floor,
   // so the line inclines from the feet instead of bending at the waist.
   const travel = leftOf(f.man.body.heading + f.man.twist).multiplyScalar(.1 * f.man.sway);
+  travel.y -= sink;
   return {
     man: stance(f.man, MAN, travel, heading),
     lady: stance(f.lady, LADY, travel, heading + Math.PI),
   };
+}
+
+/** Rounds of drawing prints in, and the instants each standing shoe is checked at. */
+const ROUNDS = 20;
+const CHECKS = 5;
+/** The furthest the hips sink to keep a stride before its print is drawn in. */
+const SINK = .04;
+/** Drag too small to see, in metres. */
+const SLACK = .004;
+/** Share of the remaining drag the bodies and the prints each take up per round. The bodies go first, to keep the strides long. */
+const BODY_GAIN = .9;
+const PRINT_GAIN = .12;
+const sinksOf = new WeakMap<Timeline, number[]>();
+
+/** How far the legs drag a shoe off its print, for want of reach. */
+function drag(at: Stance, f: DancerFrame, who: Role, foot: Foot): Vec2 {
+  const { toe } = at[foot], state = f.feet[foot];
+  return sub({ x: toe.x, y: -toe.z }, add(state.pos, scale(dir(state.heading), SIZE[who].foot)));
+}
+
+const size = (v: Vec2) => Math.hypot(v.x, v.y);
+
+/** Splits the difference between the strongest pull and the strongest against it. */
+function balance(pulls: readonly Vec2[]): Vec2 {
+  let worst: Vec2 = { x: 0, y: 0 };
+  for (const v of pulls) if (size(v) > size(worst)) worst = v;
+  const length = size(worst);
+  if (!length) return worst;
+  const against = Math.min(0, ...pulls.map(v => (v.x * worst.x + v.y * worst.y) / length));
+  return scale(worst, (length + against) / length);
+}
+
+/**
+ * Moves the hips and the prints towards each other until each leg can hold its
+ * shoe still from contact to lift-off. `footprints` plans from the charted
+ * path, but the bodies are carried off it, so a print can end up out of reach
+ * and the shoe would slide. Returns how far the hips sink over time.
+ */
+function settle(timeline: Timeline) {
+  const cached = sinksOf.get(timeline);
+  if (cached) return cached;
+  const prints = footprints(timeline);
+  const { events } = timeline;
+  // The drag on every shoe standing at `t`, for a given sink of the hips.
+  const posed = (t: number) => {
+    const f = framesAt(timeline, t);
+    const { heading } = ground(timeline, f);
+    carry(timeline, f, t);
+    const standing = ROLES.flatMap(who => (['L', 'R'] as const).flatMap(foot => {
+      const { progress } = f[who].feet[foot], step = events[f.swinging]![who];
+      const landed = step.foot === foot && !step.hold && progress === 1;
+      if (step.foot === foot && !step.hold && progress > 0 && !landed) return [];
+      return [{ who, foot, print: landed ? prints[who].steps[f.swinging]! : standingPrint(timeline, prints[who], who, foot, f.swinging) }];
+    }));
+    return (sink: number) => {
+      const at = stances(f, heading, sink);
+      return standing.map(s => ({ ...s, v: drag(at[s.who], f[s.who], s.who, s.foot) }));
+    };
+  };
+  const sinking = () => {
+    const need = Array.from({ length: Math.ceil(timeline.beats * RATE) + 1 }, (_, k) => {
+      const drags = posed(Math.min(timeline.beats - 1e-6, k / RATE));
+      const fits = (sink: number) => drags(sink).every(({ v }) => size(v) <= SLACK);
+      if (fits(0)) return 0;
+      const { rise } = framesAt(timeline, Math.min(timeline.beats - 1e-6, k / RATE)).man;
+      let low = 0, high = SINK * (1 - .9 * rise);
+      for (let k = 0; k < 5; k++) {
+        const mid = (low + high) / 2;
+        if (fits(mid)) high = mid; else low = mid;
+      }
+      return high;
+    });
+    // Reach full depth before it is needed, and ease in and out of it.
+    const held = need.map((_, k) => Math.max(...need.slice(Math.max(0, k - 1), k + 2)));
+    return held.map((_, k) => {
+      let sum = 0, total = 0;
+      for (let j = -3; j <= 3; j++) {
+        const w = Math.exp(-((j / 1.5) ** 2) / 2);
+        sum += w * held[clamp(k + j, 0, held.length - 1)]!;
+        total += w;
+      }
+      return sum / total;
+    });
+  };
+  let leans = Array.from({ length: Math.ceil(timeline.beats * RATE) + 1 }, (): Vec2 => ({ x: 0, y: 0 }));
+  let sinks = sinking();
+  for (let round = 0; round < ROUNDS; round++) {
+    const pulls = new Map<Print, Vec2[]>();
+    const pull = (print: Print, v: Vec2) => {
+      const all = pulls.get(print);
+      if (all) all.push(v); else pulls.set(print, [v]);
+    };
+    for (const [i, ev] of events.entries()) {
+      const from = transferBeat(ev), to = events[i + 1] ? transferBeat(events[i + 1]!) : timeline.beats;
+      for (let k = 0; k < CHECKS; k++) {
+        const t = lerp(from, to - 1e-6, k / (CHECKS - 1));
+        for (const { print, v } of posed(t)(sinkAt(sinks, t))) pull(print, size(v) > SLACK ? scale(v, 1 - SLACK / size(v)) : { x: 0, y: 0 });
+      }
+    }
+    // A foot beside another moves with it, and so do partners who close together.
+    for (const [i, ev] of events.entries()) {
+      const pairs = ROLES.filter(who => (ev[who].closing || besides(ev)) && !ev[who].hold).flatMap(who =>
+        [prints[who].steps[i]!, standingPrint(timeline, prints[who], who, ev[who].foot === 'L' ? 'R' : 'L', i)]);
+      const shared = pairs.flatMap(p => pulls.get(p) ?? []);
+      for (const p of pairs) pulls.set(p, shared);
+    }
+    for (const [print, all] of pulls) print.ball = add(print.ball, scale(balance(all), PRINT_GAIN));
+    // The bodies give way too, where both dancers' shoes pull the same way.
+    const residual = leans.map((_, k) => {
+      const t = Math.min(timeline.beats - 1e-6, k / RATE);
+      const all = posed(t)(sinkAt(sinks, t));
+      return scale(balance(all.map(({ v }) => v)), -1);
+    });
+    const spread = .25 * RATE;
+    leans = leans.map((lean, k) => {
+      let sum: Vec2 = { x: 0, y: 0 }, total = 0;
+      for (let j = -6; j <= 6; j++) {
+        const w = Math.exp(-((j / spread) ** 2) / 2);
+        sum = add(sum, scale(residual[clamp(k + j, 0, residual.length - 1)]!, w));
+        total += w;
+      }
+      return add(lean, scale(sum, BODY_GAIN / total));
+    });
+    leansOf.set(timeline, leans);
+    swingsOf.delete(timeline);
+    leadsOf.delete(timeline);
+    if (round % 10 === 9) sinks = sinking();
+  }
+  steersOf.delete(timeline);
+  sinksOf.set(timeline, sinks);
+  return sinks;
+}
+
+function sinkAt(sinks: number[], t: number) {
+  const x = t * RATE, k = Math.floor(x);
+  const at = (j: number) => ({ x: sinks[clamp(j, 0, sinks.length - 1)]!, y: 0 });
+  return spline(at(k - 1), at(k), at(k + 1), at(k + 2), x - k).x;
 }
 
 const KNOTS = 10;
@@ -834,9 +982,10 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
   const ev = timeline.events[i]!;
   const u = clamp((t - ev.t0) / (ev.t1 - ev.t0), 0, 1);
   const f = frames(timeline, i, u);
+  const sinks = settle(timeline);
   const { heading } = ground(timeline, f);
   carry(timeline, f, t);
-  const targets = stances(f, heading);
+  const targets = stances(f, heading, sinkAt(sinks, t));
   steer(timeline, f, t, targets);
   const { man: manStance, lady: ladyStance } = targets;
   const m = core(f.man, MAN, manStance);

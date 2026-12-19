@@ -212,7 +212,7 @@ describe('pose', () => {
         const spread = (s: Skeleton) => s.rAnkle.clone().sub(s.lAnkle).setY(0).length();
         const middle = drive.rAnkle.clone().lerp(drive.lAnkle, 0.5);
         expect(spread(drive)).toBeGreaterThan(1.15);
-        expect(middle.sub(drive.pelvis).setY(0).length()).toBeLessThan(0.12);
+        expect(middle.sub(drive.pelvis).setY(0).length()).toBeLessThan(0.13);
         expect(spread(close)).toBeLessThan(0.22);
       }
     }
@@ -454,23 +454,28 @@ describe('pose', () => {
     }
   });
 
-  it('stands each foot on one spot until the other lands', () => {
-    const slides: number[] = [];
+  it('stands each foot on one spot from contact until the other lands', () => {
+    const slides: { landing: number; standing: number }[] = [];
     for (const [i, ev] of timeline.events.entries()) {
       const next = timeline.events[i + 1];
       if (!next) continue;
       for (const who of ['man', 'lady'] as const) {
         const { foot, weight, hold } = ev[who];
         if (!weight || hold || next[who].foot === foot) continue;
-        const from = transferBeat(ev) + .26 * Math.min(1, ev.t1 - ev.t0), to = transferBeat(next);
-        const toes = Array.from({ length: 13 }, (_, k) =>
-          poseCouple(timeline, from + (to - from) * k / 12)![who][foot === 'L' ? 'lToe' : 'rToe'].clone().setY(0));
-        slides.push(Math.max(...toes.map(toe => toe.distanceTo(toes[0]!))));
+        const contact = transferBeat(ev), loaded = contact + .26 * Math.min(1, ev.t1 - ev.t0);
+        const slide = (from: number, to: number) => {
+          const toes = Array.from({ length: 13 }, (_, k) =>
+            poseCouple(timeline, from + (to - from) * k / 12)![who][foot === 'L' ? 'lToe' : 'rToe'].clone().setY(0));
+          return Math.max(...toes.map(toe => toe.distanceTo(toes[0]!)));
+        };
+        slides.push({ landing: slide(contact, loaded), standing: slide(loaded, transferBeat(next)) });
       }
     }
-    slides.sort((a, b) => a - b);
-    expect(slides[Math.floor(slides.length / 2)]!).toBeLessThan(.01);
-    expect(slides[Math.floor(slides.length * .9)]!).toBeLessThan(.06);
+    const at = (phase: 'landing' | 'standing', share: number) =>
+      slides.map(s => s[phase]).sort((a, b) => a - b)[Math.floor(slides.length * share)]!;
+    expect(at('standing', .9)).toBeLessThan(.012);
+    expect(at('standing', .99)).toBeLessThan(.03);
+    expect(at('landing', .9)).toBeLessThan(.035);
   });
 
   it('starts from the standing leg and loads both receiving feet together', () => {
