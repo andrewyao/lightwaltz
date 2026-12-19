@@ -41,7 +41,7 @@ npm run build
 
 This replaces `src/render/assets/leader.glb` and `follower.glb`. The script works in memory and leaves the film scene and movie intact. It merges each fitted wardrobe into one skin, applies the sleeve and trouser subdivision, adjusts the shorts for the translucent skirt and compresses the geometry with Meshopt. The viewer attaches its animated portraits to the head bones and supplies the moving fabric. No film actions, cloth bakes, cameras or hall geometry ship in the GLBs.
 
-The opening Whisk defines the bind pose. The tests compare the live bone transforms against the exported inverse binds and check the hold, toe positions and cloth when seeking. The film has extra shaping for the closing Oversway that applies only to its eight-bar routine.
+The opening Whisk defines the bind pose. Later changes to the choreography don't require a new export. The tests refit the rig to the exported inverse binds, compare its limb lengths with the pose solver and check the hold, toe positions and cloth when seeking. The film has extra shaping for the closing Oversway that applies only to its eight-bar routine.
 
 ## Edit
 

@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest';
-import { Group, Mesh, Raycaster, SkinnedMesh, Vector3 } from 'three';
+import { Group, type Matrix4, Mesh, Raycaster, SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { appendFigure, generateRoutine, levelsUpTo, routineTimeline, type Routine } from '../model/routine';
-import { LADY, MAN, poseCouple, TOE_HEIGHT } from '../motion/pose';
+import { LADY, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from '../motion/pose';
 import { CompetitionRig } from './competition';
 import { Panels } from './panels';
 import { Overskirt } from './tailoring';
@@ -25,16 +25,41 @@ const film = routineTimeline(figures.reduce<Routine>((routine, id) =>
   { start: { pos: { x: -5, y: 1.5 }, heading: -Math.PI / 4 }, entries: [] }));
 const open = routineTimeline(generateRoutine({ seed: 7, bars: 32, levels: levelsUpTo('open') }));
 
-test('the opening pose reproduces the exported bind frames', async () => {
+/** The joints that put the rig in its exported bind pose. */
+function bindPose(frames: Map<string, Matrix4>, { ankle, foot }: typeof MAN) {
+  const at = (bone: string, x = 0, y = 0, z = 0) => new Vector3(x, y, z).applyMatrix4(frames.get(bone)!);
+  const axis = (bone: string, x: number, y: number, z: number) => new Vector3(x, y, z).transformDirection(frames.get(bone)!);
+  const side = (s: 'l' | 'r') => ({
+    [`${s}Shoulder`]: at(`${s}Shoulder`), [`${s}Elbow`]: at(`${s}Elbow`), [`${s}Wrist`]: at(`${s}Hand`),
+    [`${s}Hip`]: at(`${s}Hip`), [`${s}Knee`]: at(`${s}Knee`), [`${s}Ankle`]: at(`${s}Shoe`),
+    [`${s}Toe`]: at(`${s}Shoe`, 0, TOE_HEIGHT - ankle, foot),
+    [`${s}Palm`]: { normal: axis(`${s}Hand`, 1, 0, 0), fingers: axis(`${s}Hand`, 0, 1, 0) },
+  });
+  return {
+    pelvis: at('Hips'), waist: at('Spine'), chest: at('Neck'), neck: at('Neck', 0, 1), head: at('Head'), headFront: at('Head', 0, 0, 1),
+    ...side('l'), ...side('r'),
+  } as unknown as Skeleton;
+}
+
+test('the rig reproduces the exported bind frames at the solver’s proportions', async () => {
   const [his, hers] = await pair();
-  const { man, lady } = poseCouple(film, 0)!;
-  for (const [rig, s] of [[his, man], [hers, lady]] as const) {
+  for (const [rig, size] of [[his, MAN], [hers, LADY]] as const) {
     const body = rig.model.getObjectsByProperty('isSkinnedMesh', true)[0] as SkinnedMesh;
     const { bones, boneInverses } = body.skeleton;
+    const frames = new Map(bones.map((bone, i) => [bone.name, boneInverses[i]!.clone().invert()]));
+    const s = bindPose(frames, size);
+    for (const side of ['l', 'r'] as const) {
+      for (const [a, b, length] of [
+        ['Hip', 'Knee', size.thigh], ['Knee', 'Ankle', size.shin],
+        ['Shoulder', 'Elbow', size.upperArm], ['Elbow', 'Wrist', size.forearm],
+      ] as const) {
+        expect(s[`${side}${a}`].distanceTo(s[`${side}${b}`]), side + b).toBeCloseTo(length, 4);
+      }
+    }
     rig.fit(s);
     rig.model.updateMatrixWorld();
-    for (const [i, bone] of bones.entries()) {
-      const rest = boneInverses[i]!.clone().invert();
+    for (const bone of bones) {
+      const rest = frames.get(bone.name)!;
       const error = bone.matrixWorld.elements.map((x, j) => Math.abs(x - rest.elements[j]!));
       expect(Math.max(...error), bone.name).toBeLessThan(.00002);
     }
