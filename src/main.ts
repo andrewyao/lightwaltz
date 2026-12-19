@@ -5,6 +5,7 @@ import { alignmentName, type FigureId, type Level } from './model/types';
 import type { Timeline } from './motion/choreography';
 import { coupleFrame, poseCouple } from './motion/pose';
 import { CameraRig, type Subject } from './render/camera';
+import { leaderView, NextSteps } from './render/eyes';
 import { BALL_GOWN, DINNER_SUIT, Humanoid } from './render/humanoid';
 import { createStage, drawFootprints } from './render/scene';
 import { createGraphView } from './ui/graphView';
@@ -18,7 +19,9 @@ const rig = new CameraRig(stage.camera, stage.renderer.domElement);
 
 const manBody = new Humanoid(DINNER_SUIT);
 const ladyBody = new Humanoid(BALL_GOWN);
-stage.scene.add(manBody, ladyBody);
+const nextSteps = new NextSteps();
+nextSteps.visible = false;
+stage.scene.add(manBody, ladyBody, nextSteps);
 
 const state = {
   routine: { start: defaultStart(room), entries: [] } as Routine,
@@ -155,16 +158,28 @@ $('graphClose').addEventListener('click', () => {
 
 $<HTMLInputElement>('showPrints').addEventListener('change', (e) => {
   state.prints = (e.target as HTMLInputElement).checked;
-  stage.footprints.visible = state.prints;
-  redraw = true;
+  showPrints();
 });
+
+// His own view marks his next steps where they will land. The charted prints
+// of the whole figure would crowd them.
+function showPrints(): void {
+  const eyes = cameraMode.value === 'eyes';
+  stage.footprints.visible = state.prints && !eyes;
+  nextSteps.visible = state.prints && eyes;
+  redraw = true;
+}
 
 const labels = $<HTMLInputElement>('showSteps');
 labels.addEventListener('change', () => { $('hud').hidden = !labels.checked; });
 const cameraMode = $<HTMLSelectElement>('cameraMode');
 cameraMode.addEventListener('change', () => {
-  rig.reset(subject, cameraMode.value === 'demo');
-  redraw = true;
+  const eyes = cameraMode.value === 'eyes';
+  if (!eyes) rig.reset(subject, cameraMode.value === 'demo');
+  manBody.fade(eyes ? .14 : undefined, eyes);
+  ladyBody.fade(eyes ? .24 : undefined);
+  showPrints();
+  lastBeat = -1;
 });
 
 let subject: Subject = { centre: new THREE.Vector3(), heading: 0 };
@@ -294,7 +309,7 @@ function frame(now: number): void {
     lastTimeline = tl;
     updateDancers(tl);
   }
-  rig.update(subject, state.playing ? dt : 0);
+  if (cameraMode.value !== 'eyes') rig.update(subject, state.playing ? dt : 0);
   if (changed || redraw) {
     stage.renderer.render(stage.scene, stage.camera);
     redraw = false;
@@ -315,6 +330,10 @@ function updateDancers(tl: Timeline | undefined): void {
     const past = poseCouple(tl, Math.max(0, state.beat - 0.24)) ?? pose;
     manBody.updateCouple(ladyBody, pose, past, state.beat);
     subject = coupleFrame(pose);
+    if (cameraMode.value === 'eyes') {
+      rig.lookThrough(leaderView(tl, pose, state.beat));
+      nextSteps.update(tl, state.beat);
+    }
 
     if (pose.event.entryIndex !== state.currentEntry) {
       state.currentEntry = pose.event.entryIndex;

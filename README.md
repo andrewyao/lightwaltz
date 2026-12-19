@@ -29,7 +29,7 @@ Playback has a synthesized oom-pah-pah accompaniment on the same beat clock; the
 
 ## Viewing the dancers
 
-Choose **Demonstration** for a wider view of the couple with smooth tracking. **Step labels** and **Footprints** can be hidden independently. On phones, open the gear menu to find these settings.
+Choose **Demonstration** for a wider view of the couple with smooth tracking. Choose **Leader’s eyes** to look down at the floor as the man, with both bodies translucent. His next step is marked where the shoe will land, with its foot and count, and the two after it are fainter. Step with ← and → to move on. **Step labels** and **Footprints** can be hidden independently. On phones, open the gear menu to find these settings.
 
 ## Swing and sway
 

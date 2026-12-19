@@ -16,6 +16,11 @@ export const BALL_GOWN = { ...PRACTICE_DRESS, top: 0xa51432, legs: 0x593019, sho
 
 const up = new THREE.Vector3(0, 1, 0);
 
+/** Materials of the fitted models that stay solid when a dancer fades. */
+const SHOES = new Set(['Patent leather', 'Patent and satin']);
+/** What hangs right under the leader's eyes: his neck, shirt front and lapels. */
+const UNDER_EYES = new Set(['Portrait paint', 'Skin', 'Piqué', 'Silk facings']);
+
 export class Humanoid extends THREE.Group {
   private rig?: CompetitionRig;
   private panels?: Panels;
@@ -77,6 +82,8 @@ export class Humanoid extends THREE.Group {
   }
 
   wear(rig: CompetitionRig) {
+    const { faded, inside } = this;
+    this.fade();
     this.rig = rig;
     this.clear();
     this.head.position.setScalar(0);
@@ -85,6 +92,44 @@ export class Humanoid extends THREE.Group {
     this.panels = new Panels(this.man);
     this.add(rig.model, this.shadows, this.panels);
     if (this.skirt) this.add(this.skirt);
+    this.fade(faded, inside);
+  }
+
+  private faded?: number;
+  private inside = false;
+  private readonly solid = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>();
+
+  /**
+   * Makes the body translucent, all but the shoes, or solid again without an
+   * opacity. Swaps in copies, as the two dancers share some materials.
+   * `inside` also clears what would block the view from the dancer's own eyes.
+   */
+  fade(opacity?: number, inside = false) {
+    for (const [mesh, material] of this.solid) {
+      for (const copy of [mesh.material].flat()) if (![material].flat().includes(copy)) copy.dispose();
+      mesh.material = material;
+    }
+    this.solid.clear();
+    this.faded = opacity;
+    this.inside = inside;
+    this.head.visible = this.collar.visible = !inside;
+    if (opacity === undefined) return;
+    const copy = (material: THREE.Material) => {
+      if (SHOES.has(material.name)) return material;
+      const faded = material.clone();
+      faded.transparent = true;
+      faded.opacity *= opacity;
+      faded.visible = !(inside && UNDER_EYES.has(material.name));
+      return faded;
+    };
+    for (const part of this.children) {
+      if (part === this.shadows || this.shoes.includes(part as Shoe)) continue;
+      part.traverse(mesh => {
+        if (!(mesh instanceof THREE.Mesh)) return;
+        this.solid.set(mesh, mesh.material);
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(copy) : copy(mesh.material);
+      });
+    }
   }
 
   updateCouple(follower: Humanoid, pose: { man: Skeleton; lady: Skeleton }, past: { man: Skeleton; lady: Skeleton }, beat = 0) {

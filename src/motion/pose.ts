@@ -976,6 +976,28 @@ function steer(timeline: Timeline, f: Frames, t: number, targets: ReturnType<typ
   }
 }
 
+/** A step of the leader's, at the moment his shoe meets the floor. */
+export interface Landing extends Print {
+  foot: Foot;
+  beat: number;
+  count: string;
+}
+
+const landingsOf = new WeakMap<Timeline, Landing[]>();
+
+/** Where each of the leader's shoes will land, as drawn rather than as charted. */
+export function leaderLandings(timeline: Timeline): readonly Landing[] {
+  let landings = landingsOf.get(timeline);
+  if (!landings) {
+    settle(timeline);
+    const { steps } = footprints(timeline).man;
+    landings = timeline.events.flatMap((ev, i) => ev.man.hold ? []
+      : [{ ...steps[i]!, foot: ev.man.foot, beat: transferBeat(ev), count: String(ev.step.count) }]);
+    landingsOf.set(timeline, landings);
+  }
+  return landings;
+}
+
 export function poseCouple(timeline: Timeline, t: number): CouplePose | undefined {
   const i = eventAt(timeline, t);
   if (i < 0) return undefined;

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
+import { eyeFov, type View } from './eyes';
+
 export interface Subject {
   centre: THREE.Vector3;
   /** The man's facing, radians counter-clockwise from +x on the floor. */
@@ -36,6 +38,8 @@ export class CameraRig {
   }
 
   reset(subject: Subject, demo = false): void {
+    this.controls.enabled = true;
+    this.camera.up.set(0, 1, 0);
     this.demo = demo;
     this.aspect = this.camera.aspect;
     this.camera.fov = demo ? 27 : 45;
@@ -48,6 +52,16 @@ export class CameraRig {
     this.camera.position.copy(c).add(new THREE.Vector3(Math.cos(side) * distance, 1.32, -Math.sin(side) * distance));
     this.lastCentre.copy(c);
     this.controls.update();
+  }
+
+  /** Looks through a dancer's eyes. Call `reset` to hand back to the orbit controls. */
+  lookThrough(view: View): void {
+    this.controls.enabled = false;
+    this.camera.fov = eyeFov(this.camera.aspect);
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(view.position);
+    this.camera.up.copy(view.up);
+    this.camera.lookAt(view.target);
   }
 
   update(subject: Subject, dt: number): void {
