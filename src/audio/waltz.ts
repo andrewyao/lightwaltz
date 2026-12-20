@@ -46,7 +46,7 @@ export class WaltzBand {
     this.scheduled = -Infinity;
   }
 
-  /** Schedule the beats about to be reached. `beatsPerSecond` includes playback speed. */
+  /** Schedule the beats about to be reached. */
   update(beat: number, beatsPerSecond: number): void {
     const ctx = this.context;
     if (!ctx || !this.enabled || ctx.state !== 'running') return;
