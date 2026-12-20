@@ -5,6 +5,9 @@ import { clamp } from './geometry';
 
 const UP = new Vector3(0, 1, 0);
 
+/** How level the joined hands are drawn in: 0 straight along her arm, 1 without dropping at all. */
+const LEVEL = .4;
+
 export interface Palm {
   normal: Vector3;
   fingers: Vector3;
@@ -80,16 +83,20 @@ export function hold(m: Torso, l: Torso, man: Proportions, lady: Proportions) {
   const hers = rise.clone().addScaledVector(normal, -.48).normalize();
   const hisWrist = clasp.clone().addScaledVector(palm, -.058).addScaledVector(normal, -.036);
   const herWrist = clasp.clone().addScaledVector(rise, -.052).addScaledVector(normal, .036);
-  // Yield the whole grip before her elbow locks at maximum extension.
+  // Yield the whole grip before her elbow locks at maximum extension. Draw it
+  // in mostly across the frame, so it stays near eye level.
   const reach = herWrist.clone().sub(l.rShoulder);
-  const give = Math.max(0, reach.length() - (lady.upperArm + lady.forearm - .045));
-  const correction = reach.setLength(-give);
+  const pull = reach.clone().addScaledVector(up, -LEVEL * reach.dot(up)).normalize();
+  const limit = lady.upperArm + lady.forearm - .045;
+  const along = reach.dot(pull);
+  const give = reach.length() > limit ? along - Math.sqrt(Math.max(0, along ** 2 - reach.lengthSq() + limit ** 2)) : 0;
+  const correction = pull.multiplyScalar(-give);
   clasp.add(correction);
   hisWrist.add(correction);
   herWrist.add(correction);
   const hisElbow = arm(m.lShoulder, hisWrist, man, up, .018 - drop, left);
-  const level = Math.max(hisElbow.y + .05, Math.min(l.rShoulder.y + .095, herWrist.y - .09));
-  const herElbow = arm(l.rShoulder, herWrist, lady, UP, level - l.rShoulder.y, front);
+  const raised = Math.max(hisElbow.y + .05, Math.min(l.rShoulder.y + .095, herWrist.y - .09));
+  const herElbow = arm(l.rShoulder, herWrist, lady, UP, raised - l.rShoulder.y, front);
 
   return {
     man: {

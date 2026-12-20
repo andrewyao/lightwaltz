@@ -86,6 +86,7 @@ export interface Figure {
 }
 
 export type FigureId =
+  | 'preparationStep'
   | 'closedChangeRF'
   | 'closedChangeLF'
   | 'naturalTurn'
@@ -94,11 +95,13 @@ export type FigureId =
   | 'reverseTurn13'
   | 'reverseTurn46'
   | 'naturalSpinTurn'
+  | 'underturnedSpinTurn'
   | 'whisk'
   | 'chassePP'
   | 'closedImpetus'
   | 'hesitationChange'
   | 'outsideChange'
+  | 'outsideChangePP'
   | 'reverseCorte'
   | 'backWhisk'
   | 'basicWeave'

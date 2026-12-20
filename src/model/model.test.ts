@@ -40,7 +40,7 @@ describe('figure graph', () => {
   });
 
   it('covers every syllabus figure', () => {
-    expect(FIGURES.length).toBe(43);
+    expect(FIGURES.length).toBe(46);
     for (const level of LEVELS) expect(FIGURES.some((f) => f.level === level)).toBe(true);
   });
 });

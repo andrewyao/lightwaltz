@@ -19,7 +19,7 @@ export interface Room {
   margin: number;
 }
 
-export const DEFAULT_ROOM: Room = { width: 20, depth: 13, margin: 0.8 };
+export const DEFAULT_ROOM: Room = { width: 20.5, depth: 12, margin: 0.8 };
 
 export interface RoutineEntry extends TimelineEntry {
   /** True when this figure took the couple around a corner onto the next wall. */
@@ -72,10 +72,10 @@ export function alignmentOn(body: Body, w: number): Eighths {
 const TRAVELS = 0.25;
 
 /** Directions the couple's centre travels in, in radians, leaving out steps danced in place. */
-export function travelDirections(figure: Figure, body: Body, adjust: Eighths = 0, from: Position = figure.start.position): number[] {
+export function travelDirections(figure: Figure, body: Body, adjust: Eighths = 0, from: Position = figure.start.position, veer = 0): number[] {
   const centre = (man: Body, position: Position) => lerp2(man.pos, ladyBody(man, TEMPLATES[position]).pos, 0.5);
   let last = centre(body, from);
-  return manPath(figure, body, adjust, from).flatMap((man, i) => {
+  return manPath(figure, body, adjust, from, veer).flatMap((man, i) => {
     const next = centre(man, figure.steps[i]!.position);
     const step = sub(next, last);
     last = next;
@@ -98,8 +98,8 @@ export function routineState(routine: Routine): RoutineState {
   let direction: number | undefined;
   for (const e of routine.entries) {
     const figure = getFigure(e.figureId);
-    const path = manPath(figure, body, e.adjust, last?.end.position);
-    direction = travelDirections(figure, body, e.adjust, last?.end.position).at(-1) ?? direction;
+    const path = manPath(figure, body, e.adjust, last?.end.position, e.veer);
+    direction = travelDirections(figure, body, e.adjust, last?.end.position, e.veer).at(-1) ?? direction;
     body = path[path.length - 1]!;
     last = figure;
   }
@@ -113,6 +113,16 @@ export function routineState(routine: Routine): RoutineState {
     ...(direction === undefined ? {} : { direction }),
   };
 }
+
+/** The walls in the order the couple dances along them, as `wallDistance` numbers them. */
+export const WALLS = ['First wall', 'Second wall', 'Third wall', 'Fourth wall'] as const;
+
+/** How many corners the couple has turned by the time it dances entry `index`. */
+export const cornersBy = (entries: readonly RoutineEntry[], index: number): number =>
+  entries.slice(0, index + 1).filter((e) => e.corner).length;
+
+/** The wall the couple dances along after `corners` corners, counting again from the first on each lap. */
+export const wallName = (corners: number): string => `${WALLS[corners % 4]!} · ${corners % 2 ? 'short' : 'long'}`;
 
 export interface Candidate {
   figure: Figure;

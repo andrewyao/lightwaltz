@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import type { Room } from '../model/routine';
+import { WALLS, type Room } from '../model/routine';
 
 function canvas(width: number, height: number) {
   const c = document.createElement('canvas');
@@ -202,6 +202,26 @@ function varnish(geometry: THREE.PlaneGeometry) {
   return mirror;
 }
 
+const SIGN = { width: 2.5, height: .62, every: 7 };
+
+/** A plaque naming a wall. */
+function sign(name: string) {
+  const g = canvas(1024, 254);
+  g.fillStyle = '#1d1219';
+  g.fillRect(0, 0, 1024, 254);
+  g.strokeStyle = g.fillStyle = '#f0cf86';
+  g.lineWidth = 10;
+  g.strokeRect(16, 16, 992, 222);
+  g.font = 'italic 600 136px Georgia, serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(name, 512, 134);
+  const map = new THREE.CanvasTexture(g.canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return new THREE.Mesh(new THREE.PlaneGeometry(SIGN.width, SIGN.height), new THREE.MeshBasicMaterial({ map, fog: false, toneMapped: false }));
+}
+
 export function ballroom(room: Room) {
   const hall = new THREE.Group();
   const w = room.width + 8, d = room.depth + 8;
@@ -225,6 +245,15 @@ export function ballroom(room: Room) {
     wall.rotation.y = i * Math.PI / 2;
     wall.position.set(-distance*Math.sin(wall.rotation.y), 2.625, -distance*Math.cos(wall.rotation.y));
     walls.add(wall);
+    // Repeat the sign along the wall, so that one is in view from most places.
+    // The far wall from the first is built first.
+    const plaque = sign(WALLS[(i + 2) % 4]!);
+    const count = Math.max(1, Math.round(width / SIGN.every));
+    for (let k = 0; k < count; k++) {
+      const copy = plaque.clone();
+      copy.position.set(((k + .5) / count - .5) * width, .55, .03);
+      wall.add(copy);
+    }
   }
   const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({color: 0x261c22}));
   ceiling.position.y = 5.25;

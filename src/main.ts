@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getFigure } from './data/figures';
-import { appendFigure, candidates, type Candidate, DEFAULT_ROOM, defaultStart, generateRoutine, levelsUpTo, routineState, routineTimeline, type Routine } from './model/routine';
+import { lapRoutine } from './model/lap';
+import { appendFigure, candidates, type Candidate, cornersBy, DEFAULT_ROOM, defaultStart, generateRoutine, levelsUpTo, routineState, routineTimeline, wallName, type Routine } from './model/routine';
 import { alignmentName, type FigureId, type Level } from './model/types';
 import type { Timeline } from './motion/choreography';
 import { coupleFrame, poseCouple, type CouplePose } from './motion/pose';
@@ -73,6 +74,12 @@ function renderRoutineList(): void {
   const starts = entryBeats(state.routine);
   state.routine.entries.forEach((e, i) => {
     const f = getFigure(e.figureId);
+    if (i === 0 || e.corner) {
+      const heading = document.createElement('li');
+      heading.className = 'wall';
+      heading.textContent = wallName(cornersBy(state.routine.entries, i));
+      list.appendChild(heading);
+    }
     const li = document.createElement('li');
     li.innerHTML = `<span class="bar">${Math.floor(starts[i]! / 3) + 1}</span><span class="${e.corner ? 'corner' : ''}">${f.name}</span><span class="chip ${f.level}">${f.level[0]!.toUpperCase()}</span>`;
     li.title = e.corner ? 'Danced around a corner' : '';
@@ -287,6 +294,7 @@ window.addEventListener('keydown', (e) => {
 
 // ------------------------------------------------------------------ frame
 
+const hudWall = $('hudWall');
 const hudFigure = $('hudFigure');
 const hudStep = $('hudStep');
 const clock = $('clock');
@@ -297,6 +305,7 @@ function updateHud(): void {
   if (!tl || !pose) {
     hudFigure.textContent = 'Generate a routine to begin';
     hudStep.replaceChildren();
+    hudWall.textContent = '';
     clock.textContent = '';
     return;
   }
@@ -304,6 +313,7 @@ function updateHud(): void {
   const f = getFigure(ev.figureId);
   const sub = state.routine.entries.slice(0, ev.entryIndex + 1);
   const align = routineState({ ...state.routine, entries: sub });
+  hudWall.textContent = wallName(cornersBy(state.routine.entries, ev.entryIndex));
   hudFigure.innerHTML = `${f.name}<small>${f.level}</small>`;
   hudStep.innerHTML = `
     <span class="count">${ev.step.count}</span>
@@ -378,7 +388,7 @@ function updateDancers(tl: Timeline | undefined): void {
 
     if (pose.event.entryIndex !== state.currentEntry) {
       state.currentEntry = pose.event.entryIndex;
-      const items = $('routine').children;
+      const items = $('routine').querySelectorAll('li:not(.wall)');
       for (let i = 0; i < items.length; i++) items[i]!.classList.toggle('current', i === state.currentEntry);
       items[state.currentEntry]?.scrollIntoView({ block: 'nearest' });
     }
@@ -393,7 +403,7 @@ function updateDancers(tl: Timeline | undefined): void {
   stage.lightAt(subject.centre);
 }
 
-generate();
+setRoutine(lapRoutine());
 {
   const tl = state.timeline;
   const pose = tl ? poseCouple(tl, 0) : undefined;

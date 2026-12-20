@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Room } from '../model/routine';
 import type { Timeline } from '../motion/choreography';
-import { toWorld } from '../motion/pose';
+import { dir, scale, sub } from '../motion/geometry';
+import { landedPrint, toWorld } from '../motion/pose';
 import { ballroom } from './ballroom';
 
 export interface Stage {
@@ -133,14 +134,17 @@ export function drawFootprints(group: THREE.Group, timeline: Timeline, fromEvent
     if (child instanceof THREE.Line) child.geometry.dispose();
   }
   const events = timeline.events.slice(fromEvent, toEvent);
-  events.forEach((e, i) => {
-    for (const [step, mat] of [
-      [e.man, MAN_PRINT],
-      [e.lady, LADY_PRINT],
+  events.forEach((_, i) => {
+    for (const [who, mat] of [
+      ['man', MAN_PRINT],
+      ['lady', LADY_PRINT],
     ] as const) {
+      const print = landedPrint(timeline, fromEvent + i, who);
+      if (!print) continue;
       const m = new THREE.Mesh(printGeo, mat);
-      m.position.copy(toWorld(step.footTo, 0.006 + i * 0.0001));
-      m.rotation.y = step.footHeading;
+      // The print is centred under the arch, behind the ball of the foot.
+      m.position.copy(toWorld(sub(print.ball, scale(dir(print.heading), 0.07)), 0.006 + i * 0.0001));
+      m.rotation.y = print.heading;
       group.add(m);
     }
   });

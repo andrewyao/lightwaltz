@@ -39,6 +39,48 @@ function blendAt(a: StepEvent | undefined, b: StepEvent | undefined, distance: n
   return radius * x ** 3 * (4 - x) / 16;
 }
 
+/**
+ * When the body turns for a step: from the beat until the weight is on the new
+ * foot. Starting sooner would wind the hips up over a full stride. A pivot turns on the foot that
+ * has just landed instead.
+ */
+function turning(tl: Timeline, i: number): [number, number] {
+  const ev = tl.events[i]!;
+  const land = transferBeat(ev);
+  const { count, dir: way, turn } = ev.step;
+  if (count === '1' && (way === 'back' || way === 'fwd') && Math.abs(turn) >= 2) return [land, land + .95 * actionBeats(ev)];
+  return [Math.max(0, ev.t0 - .05), land + .37 * actionBeats(ev)];
+}
+
+function headingAt(tl: Timeline, i: number, t: number) {
+  const from = Math.max(0, i - 2);
+  let heading = tl.events[from]!.man.bodyFrom.heading;
+  for (let k = from; k <= Math.min(i + 1, tl.events.length - 1); k++) {
+    const { bodyFrom, bodyTo } = tl.events[k]!.man;
+    const [start, end] = turning(tl, k);
+    heading += (bodyTo.heading - bodyFrom.heading) * smoothstep((t - start) / (end - start));
+  }
+  return heading;
+}
+
+/** Where she stands and faces against him, opening into promenade over the step before. */
+function holdAt(tl: Timeline, i: number, t: number) {
+  const from = Math.max(0, i - 2);
+  const start = TEMPLATES[tl.events[from]!.positionFrom];
+  const at = { ...start };
+  for (let k = from; k <= Math.min(i + 1, tl.events.length - 1); k++) {
+    const e = tl.events[k]!;
+    if (e.positionFrom === e.positionTo) continue;
+    const opens = e.positionTo === 'promenade' && k > 0;
+    const begin = opens ? Math.max(tl.events[k - 1]!.t0, e.t0 - .9) : e.t0;
+    const end = opens ? e.t0 + .8 * actionBeats(e) : e.t0 + actionBeats(e);
+    const v = smoothstep((t - begin) / (end - begin));
+    const a = TEMPLATES[e.positionFrom], b = TEMPLATES[e.positionTo];
+    for (const key of ['fwd', 'left', 'facing'] as const) at[key] += v * (b[key] - a[key]);
+  }
+  return at;
+}
+
 function travel(tl: Timeline, t: number) {
   const i = eventAt(tl, t);
   const e = tl.events[i]!;
@@ -62,15 +104,8 @@ function travel(tl: Timeline, t: number) {
   const c = prev ? middle(prev.man.bodyFrom, prev.lady.bodyFrom) : a;
   const d = next ? middle(next.man.bodyTo, next.lady.bodyTo) : b;
   const centre = { x: curve(a.x, b.x, c.x, d.x), y: curve(a.y, b.y, c.y, d.y) };
-  const h0 = e.man.bodyFrom.heading;
-  const h1 = e.man.bodyTo.heading;
-  const heading = curve(h0, h1, prev?.man.bodyFrom.heading ?? h0, next?.man.bodyTo.heading ?? h1);
-  const from = TEMPLATES[e.positionFrom];
-  const to = TEMPLATES[e.positionTo];
-  const v = smoothstep(u);
-  const facing = lerp(from.facing, to.facing, v);
-  const forward = lerp(from.fwd, to.fwd, v);
-  const left = lerp(from.left, to.left, v);
+  const heading = headingAt(tl, i, t);
+  const { facing, fwd: forward, left } = holdAt(tl, i, t);
   // The hips settle inside the foot tracks in close hold. Keep the
   // charted foot placements and path unchanged.
   const bearing = Math.atan2(left, forward);
@@ -218,7 +253,8 @@ function swayAt(points: SwingPoint[], t: number) {
 
 function driveShape(e: StepEvent) {
   const stride = e.step.length * (held(e) ? 1.2 : 1);
-  const contra = (e.step.foot === 'L' ? 1 : -1) * (e.step.dir === 'back' ? -1 : 1);
+  // Neither shoulder swings ahead on a step to the side, or through in promenade.
+  const contra = e.step.dir === 'side' || e.positionFrom === 'promenade' ? 0 : (e.step.foot === 'L' ? 1 : -1) * (e.step.dir === 'back' ? -1 : 1);
   return { stride, contra };
 }
 
@@ -248,6 +284,9 @@ function swingAt(tl: Timeline, t: number) {
   const compression = (1 - lift) * (1 - .48 * height * lift);
   return { rise, compression, sway, ...driveShape(drive) };
 }
+
+/** How far each dancer's shoulders open in promenade: his back from her, and hers from square to him. */
+const OPEN = { man: .35, lady: .72 };
 
 /** A step charted over more than one beat is danced in one beat, then held. */
 const held = (e: StepEvent): boolean => e.t1 - e.t0 > 1;
@@ -294,15 +333,15 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
   const { rise, compression, stride, sway, contra } = swingAt(tl, t);
   const lead = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.55, -0.55, 0.55);
   const promenade = clamp((Math.PI - facing) / (Math.PI * 110 / 180), 0, 1);
-  // Follow the line between the partners as they change sides. Share
-  // most of the turn through the shoulders to keep a rigid frame within
-  // reach in promenade and wing, while allowing a small shoulder lead.
-  const twist = bearing + 0.34 + 0.6 * lead;
+  // Follow the line between the partners as they change sides, to keep the
+  // frame within reach. In promenade the shoulders open with the hips.
+  const closed = Math.atan2(TEMPLATES.closed.left, TEMPLATES.closed.fwd);
+  const twist = lerp(bearing, closed, OPEN.man * promenade) + 0.34 + 0.6 * lead;
   const shared = { rise, compression, stride, promenade };
   return {
     swinging: swingStep === ev ? i : i + 1,
     takeoff,
     man: { ...shared, body: man, feet: feet('man', man), sway, twist },
-    lady: { ...shared, body: lady, feet: feet('lady', lady), sway: -sway, twist: twist + 0.8 * (Math.PI - facing) },
+    lady: { ...shared, body: lady, feet: feet('lady', lady), sway: -sway, twist: twist + lerp(0.8, OPEN.lady, promenade) * (Math.PI - facing) },
   };
 }

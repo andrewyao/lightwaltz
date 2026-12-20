@@ -78,9 +78,10 @@ const PIVOT = 0.5;
 
 /**
  * The man's body at the end of a step. The couple turns around a point
- * between the partners, then the man travels as the chart says.
+ * between the partners, then the man travels as the chart says, bent by `veer`
+ * radians to keep the couple in its lane. The veer leaves the facing alone.
  */
-export function advanceMan(body: Body, step: Step, position: Position, extraTurn = 0): Body {
+export function advanceMan(body: Body, step: Step, position: Position, extraTurn = 0, veer = 0): Body {
   const turn = (step.turn + extraTurn) * EIGHTH;
   const t = TEMPLATES[position];
   const pivot = local(body, t.fwd * PIVOT, t.left * PIVOT);
@@ -91,18 +92,18 @@ export function advanceMan(body: Body, step: Step, position: Position, extraTurn
   let pos = { x: pivot.x + rx * c - ry * s, y: pivot.y + rx * s + ry * c };
   const travel = resolveDirection(step.dir, step.foot);
   if (travel !== null && step.weight) {
-    const mid = body.heading + turn / 2;
+    const mid = body.heading + turn / 2 + veer;
     pos = add(pos, scale(dir(mid + travel * EIGHTH), step.length));
   }
   return { pos, heading: body.heading + turn };
 }
 
 /** The man's body after each step of a figure, starting from `body` in the position the last figure left. */
-export function manPath(figure: Figure, body: Body, adjust: Eighths = 0, position: Position = figure.start.position): Body[] {
+export function manPath(figure: Figure, body: Body, adjust: Eighths = 0, position: Position = figure.start.position, veer = 0): Body[] {
   const out: Body[] = [];
   let b = body;
   figure.steps.forEach((s, i) => {
-    b = advanceMan(b, s, position, i === 0 ? adjust : 0);
+    b = advanceMan(b, s, position, i === 0 ? adjust : 0, veer);
     position = s.position;
     out.push(b);
   });
@@ -162,6 +163,8 @@ export interface Timeline {
 export interface TimelineEntry {
   figureId: FigureId;
   adjust: Eighths;
+  /** Radians the travel bends to the left of the chart, with the facing unchanged. */
+  veer?: number;
 }
 
 function feetUnder(body: Body): Feet {
@@ -189,14 +192,14 @@ export function buildTimeline(entries: readonly TimelineEntry[], startMan: Body)
   entries.forEach((entry, entryIndex) => {
     const figure = getFigure(entry.figureId);
     figure.steps.forEach((step, stepIndex) => {
-      const manTo = advanceMan(man, step, position, stepIndex === 0 ? entry.adjust : 0);
+      const manTo = advanceMan(man, step, position, stepIndex === 0 ? entry.adjust : 0, entry.veer);
       const ladyTo = ladyBody(manTo, TEMPLATES[step.position]);
       const ladyStep: Step = { ...step, foot: ladyFootOf(step), weight: !step.lady.includes('without weight'), manHolds: false };
       // Place the supporting foot for a close in the final stance. Otherwise
       // the last portion of turn leaves the feet spread apart on count 3.
       const next = figure.steps[stepIndex + 1];
       const close = next?.dir === 'close' && next.foot !== step.foot && Math.abs(next.turn) <= 1
-        ? advanceMan(manTo, next, step.position)
+        ? advanceMan(manTo, next, step.position, 0, entry.veer)
         : undefined;
       const ladyClose = close && next && ladyFootOf(next) !== ladyStep.foot && next.lady.includes('closes')
         ? ladyBody(close, TEMPLATES[next.position])
@@ -250,7 +253,10 @@ function placeFoot(feet: Feet, step: Step, action: string, from: Body, to: Body,
     && (step.footwork === 'HT' || step.footwork === 'TH')
     && Math.abs(along) > Math.max(.35, .6 * len(travel));
   const reach = drive ? (step.dir === 'back' ? .05 : .025) : 0;
-  const under = local(close ?? to, reach, footOffset(step.foot, step.dir));
+  // Without weight the body stays behind, so the foot reaches out on its own.
+  const way = resolveDirection(step.dir, step.foot);
+  const point = !step.weight && !step.manHolds && way !== null ? scale(dir(to.heading + way * EIGHTH), step.length) : { x: 0, y: 0 };
+  const under = add(local(close ?? to, reach, footOffset(step.foot, step.dir)), point);
   // Close against the supporting foot, allowing a little drift on a turn.
   const beside = local({ pos: feet[step.foot === 'L' ? 'R' : 'L'], heading: to.heading }, 0, 2 * footOffset(step.foot, 'close'));
   const drift = sub(under, beside);

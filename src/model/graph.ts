@@ -60,7 +60,7 @@ export interface ValidationProblem {
   message: string;
 }
 
-const ENTRY_FIGURES: FigureId[] = ['closedChangeLF', 'naturalTurn'];
+const ENTRY_FIGURES: FigureId[] = ['preparationStep', 'closedChangeLF', 'naturalTurn'];
 
 export function validate(figures: readonly Figure[] = FIGURES): ValidationProblem[] {
   const problems: ValidationProblem[] = [];

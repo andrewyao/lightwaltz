@@ -176,7 +176,15 @@ button:disabled {
   cursor: pointer;
 }
 
-#routine li:hover {
+#routine li.wall {
+  display: block;
+  padding-top: 12px;
+  color: var(--gold);
+  font-weight: 600;
+  cursor: default;
+}
+
+#routine li:not(.wall):hover {
   background: #2f2737;
 }
 
@@ -272,6 +280,11 @@ button:disabled {
   pointer-events: none;
   text-shadow: 0 1px 3px #000;
   max-width: 60%;
+}
+
+#hudWall {
+  font: 600 13px var(--sans);
+  margin-bottom: 4px;
 }
 
 #hudFigure {

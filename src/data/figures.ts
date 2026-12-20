@@ -130,12 +130,13 @@ const REVERSE_ENTRIES: FigureId[] = [
   'dragHesitation',
 ];
 // Figures that start forward on the RF facing DW: natural-turning figures.
-const NATURAL_ENTRIES: FigureId[] = ['naturalTurn', 'naturalTurn13', 'naturalSpinTurn', 'runningSpinTurn'];
+const NATURAL_ENTRIES: FigureId[] = ['naturalTurn', 'naturalTurn13', 'naturalSpinTurn', 'underturnedSpinTurn', 'runningSpinTurn'];
 // Figures that start backward on the LF.
 const BACKWARD_LF_ENTRIES: FigureId[] = [
   'closedImpetus',
   'hesitationChange',
   'outsideChange',
+  'outsideChangePP',
   'backWhisk',
   'backLock',
   'outsideSpin',
@@ -145,6 +146,19 @@ const S = (sway: 'L' | 'R'): Extras => ({ sway });
 
 const RAW: RawFigure[] = [
   // ---------------------------------------------------------------- Newcomer
+  {
+    id: 'preparationStep',
+    name: 'Preparation Step',
+    level: 'newcomer',
+    start: { alignments: [DW, LOD] },
+    istdWithoutWeight: true,
+    steps: [
+      ['1', 'LF side without weight, RF stays', 'RF side without weight, LF stays', 'side', 0, { beats: 2, length: 0.35, weight: false, footwork: 'T', rise: NO_RISE }],
+      ['3', 'LF fwd', 'RF back', 'fwd', 0, { length: 0.6, footwork: 'HT', rise: NO_RISE }],
+    ],
+    follows: NATURAL_ENTRIES,
+    note: 'Danced once, before the first bar. The RF keeps the weight while the LF steps to the side, then the LF steps forward and frees the RF for a natural figure.',
+  },
   {
     id: 'closedChangeRF',
     name: 'Closed Change (RF)',
@@ -254,6 +268,22 @@ const RAW: RawFigure[] = [
     follows: ['reverseTurn46', 'reverseCorte', 'turningLock'],
   },
   {
+    id: 'underturnedSpinTurn',
+    name: 'Natural Spin Turn (underturned)',
+    level: 'newcomer',
+    start: { alignments: [DW, LOD] },
+    steps: [
+      ['1', 'RF fwd', 'LF back', 'fwd', 0],
+      ['2', 'LF side', 'RF side', 'side', -2, S('R')],
+      ['3', 'RF closes to LF', 'LF closes to RF', 'close', -1, S('R')],
+      ['1', 'LF back, pivoting R', 'RF fwd, pivoting R', 'back', -3, { length: 0.3, footwork: 'TH (pivot)', rise: [0, 0.2] }],
+      ['2', 'RF fwd, continuing to turn', 'LF back and slightly side', 'fwd', -1, { length: 0.45 }],
+      ['3', 'LF side and slightly back', 'RF diag fwd', 'sideBack', -1, { length: 0.35 }],
+    ],
+    follows: ['reverseTurn46', 'reverseCorte'],
+    note: 'Danced at a corner: turns 1/4 less than the Natural Spin Turn, so it ends backing DC of the new LOD.',
+  },
+  {
     id: 'whisk',
     name: 'Whisk',
     level: 'newcomer',
@@ -304,7 +334,7 @@ const RAW: RawFigure[] = [
       ['2', 'RF side (heel pull)', 'LF side', 'side', -3, { footwork: 'HT (heel pull)', rise: [0.3, 0.2], sway: 'R' }],
       ['3', 'LF closes to RF without weight', 'RF closes to LF without weight', 'close', 0, { weight: false, rise: NO_RISE, sway: 'R' }],
     ],
-    follows: REVERSE_ENTRIES,
+    follows: [...REVERSE_ENTRIES, 'closedChangeLF'],
   },
   {
     id: 'outsideChange',
@@ -317,6 +347,19 @@ const RAW: RawFigure[] = [
       ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1, S('L')],
     ],
     follows: [...NATURAL_ENTRIES, 'crossChasse'],
+  },
+  {
+    id: 'outsideChangePP',
+    name: 'Outside Change to PP',
+    level: 'bronze',
+    start: { alignments: [BACK_DC, BACK_LOD] },
+    steps: [
+      ['1', 'LF back', 'RF fwd', 'back', 0],
+      ['2', 'RF back', 'LF fwd', 'back', 1, S('L')],
+      ['3', 'LF side and slightly fwd in PP', 'RF side and slightly back in PP', 'sideFwd', 1, { position: 'promenade', sway: 'L' }],
+    ],
+    follows: ['chassePP', 'weaveFromPP', 'wing'],
+    note: 'The Outside Change, with the lady turned to promenade on 3.',
   },
   {
     id: 'reverseCorte',

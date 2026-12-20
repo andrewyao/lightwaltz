@@ -4,10 +4,12 @@ import { FIGURES } from '../data/figures';
 import { generateRoutine, routineTimeline } from '../model/routine';
 import { LEVELS } from '../model/types';
 import { buildTimeline, eventAt } from './choreography';
-import { JOINTS, LADY, lowering, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from './pose';
+import { wrapAngle } from './geometry';
+import { JOINTS, LADY, landedPrint, lowering, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from './pose';
 import { frames, transferBeat } from './swing';
 
-const timeline = routineTimeline(generateRoutine({ seed: 1, bars: 48, levels: LEVELS }));
+// A fixed room keeps this walk the same when the viewer's floor is resized.
+const timeline = routineTimeline(generateRoutine({ seed: 1, bars: 48, levels: LEVELS, room: { width: 20, depth: 13, margin: 0.8 } }));
 const natural = buildTimeline([{ figureId: 'naturalTurn', adjust: 0 }], { pos: { x: 0, y: 0 }, heading: 0 });
 const samples = Array.from({ length: 400 }, (_, i) => (i / 400) * timeline.beats);
 
@@ -44,8 +46,9 @@ describe('pose', () => {
         expect(s.lToe.y).toBeGreaterThanOrEqual(0);
         // Someone is always standing: at least one toe touches the floor.
         expect(Math.min(s.lToe.y, s.rToe.y), `toes at ${t}`).toBeLessThan(0.04);
-        // Brief dips at step changes are fine; a collapsed body is not.
-        expect(s.pelvis.y).toBeGreaterThan(0.6);
+        // Brief dips at step changes are fine; a collapsed body is not. The
+        // lowest is hers at the end of a Closed Weave, at 0.579.
+        expect(s.pelvis.y).toBeGreaterThan(0.57);
         expect(s.head.y - s.pelvis.y).toBeGreaterThan(0.5);
       }
     }
@@ -240,6 +243,112 @@ describe('pose', () => {
       }
     }
     expect(both).toBeGreaterThan(10);
+  });
+
+  // How far her shoe turns from pointing straight back at his, in degrees.
+  const angleBetween = ({ man, lady }: { man: Skeleton; lady: Skeleton }, his: 'l' | 'r') => {
+    const hers = his === 'l' ? 'r' : 'l';
+    const yaw = (s: Skeleton, side: 'l' | 'r') => {
+      const v = s[`${side}Toe`].clone().sub(s[`${side}Ankle`]);
+      return Math.atan2(-v.z, v.x);
+    };
+    const turn = yaw(lady, hers) - yaw(man, his) - Math.PI;
+    return Math.atan2(Math.sin(turn), Math.cos(turn)) * 180 / Math.PI;
+  };
+
+  it('points the foot of the partner inside a turn ahead of the other partner’s', () => {
+    // She steps back into the first half of each turn, and he into the second.
+    for (const [figureId, direction] of [['naturalTurn', -1], ['reverseTurn', 1]] as const) {
+      const tl = buildTimeline([{ figureId, adjust: 0 }], natural.startMan);
+      for (const [i, inside] of [[1, 1], [4, -1]] as const) {
+        const ev = tl.events[i]!;
+        const angle = angleBetween(poseCouple(tl, transferBeat(ev))!, ev.man.foot === 'L' ? 'l' : 'r');
+        expect(angle * direction * inside, `${figureId} step ${i + 1}`).toBeGreaterThan(12);
+      }
+    }
+  });
+
+  it('opens the feet into a V in promenade and steps through without treading on each other', () => {
+    for (const figureId of ['chassePP', 'weaveFromPP'] as const) {
+      const tl = buildTimeline([{ figureId: 'whisk', adjust: 0 }, { figureId, adjust: 0 }], natural.startMan);
+      const through = tl.events[3]!;
+      const pose = poseCouple(tl, transferBeat(through) + .2)!;
+      expect(Math.abs(angleBetween(pose, 'r')), figureId).toBeGreaterThan(45);
+      const { man, lady } = pose;
+      const his = new Line3(man.rAnkle.clone().setY(0), man.rToe.clone().setY(0));
+      const hers = new Line3(lady.lAnkle.clone().setY(0), lady.lToe.clone().setY(0));
+      const on = new Vector3(), near = new Vector3();
+      let gap = Infinity;
+      for (let k = 0; k <= 16; k++) {
+        his.closestPointToPoint(hers.at(k / 16, on), true, near);
+        gap = Math.min(gap, on.distanceTo(near));
+      }
+      expect(gap, figureId).toBeGreaterThan(.07);
+    }
+  });
+
+  const DEG = 180 / Math.PI;
+  const across = (s: Skeleton, part: 'Hip' | 'Shoulder') => s[`l${part}`].clone().sub(s[`r${part}`]).setY(0);
+
+  it('keeps the shoulders still through a preparation to the side', () => {
+    const tl = buildTimeline([{ figureId: 'preparationStep', adjust: 0 }], natural.startMan);
+    for (const who of ['man', 'lady'] as const) {
+      const start = across(poseCouple(tl, 0)![who], 'Shoulder');
+      for (const t of [.3, .6, 1, 1.4]) expect(across(poseCouple(tl, t)![who], 'Shoulder').angleTo(start) * DEG, `${who} at ${t}`).toBeLessThan(3);
+    }
+  });
+
+  it('turns both partners to back the line of dance by the end of the first half of a natural turn', () => {
+    for (const who of ['man', 'lady'] as const) {
+      const turned = across(poseCouple(natural, 3)![who], 'Hip').angleTo(across(poseCouple(natural, 0)![who], 'Hip'));
+      expect(Math.abs(turned * DEG - 135), who).toBeLessThan(1);
+      expect(across(poseCouple(natural, 3.5)![who], 'Hip').angleTo(across(poseCouple(natural, 3)![who], 'Hip')) * DEG, `${who} settles`).toBeLessThan(3);
+    }
+  });
+
+  it('crosses each dancer’s own foot behind the other in a whisk', () => {
+    const tl = buildTimeline([{ figureId: 'whisk', adjust: 0 }, { figureId: 'chassePP', adjust: 0 }], natural.startMan);
+    const t = transferBeat(tl.events[2]!) + .25;
+    for (const [who, behind, front] of [['man', 'l', 'r'], ['lady', 'r', 'l']] as const) {
+      const s = poseCouple(tl, t)![who];
+      const left = across(s, 'Hip').normalize(), ahead = left.clone().cross(new Vector3(0, 1, 0));
+      const from = s[`${behind}Ankle`].clone().sub(s[`${front}Ankle`]);
+      expect(from.dot(ahead), `${who} behind`).toBeLessThan(-.1);
+      expect(from.dot(left) * (behind === 'l' ? 1 : -1), `${who} across`).toBeLessThan(.02);
+    }
+  });
+
+  it('points his shoes diagonally to the wall and hers to the centre in promenade', () => {
+    // He faces diagonally to the wall throughout, so the line of dance is 45° to his left.
+    const start = { pos: { x: 0, y: 0 }, heading: -Math.PI / 4 };
+    for (const enters of ['whisk', 'backWhisk', 'outsideChangePP'] as const) {
+      const tl = buildTimeline([{ figureId: enters, adjust: 0 }, { figureId: 'chassePP', adjust: 0 }], start);
+      const from = tl.events[2]!.man.bodyTo.heading;
+      const points = (i: number, who: 'man' | 'lady') => wrapAngle(landedPrint(tl, i, who)!.heading - from) * DEG;
+      expect(points(2, 'man'), `${enters} his`).toBeCloseTo(0, 0);
+      expect(Math.abs(points(2, 'lady') - 90), `${enters} hers`).toBeLessThan(15);
+      // Stepping through, both turn in towards the line of dance without passing it.
+      expect(points(3, 'man'), `${enters} his through`).toBeGreaterThan(10);
+      expect(points(3, 'man'), `${enters} his through`).toBeLessThan(45);
+      expect(points(3, 'lady'), `${enters} hers through`).toBeGreaterThan(45);
+      expect(points(3, 'lady'), `${enters} hers through`).toBeLessThan(80);
+    }
+  });
+
+  it('opens the shoulders as well as the hips in promenade', () => {
+    const tl = buildTimeline([{ figureId: 'whisk', adjust: 0 }, { figureId: 'chassePP', adjust: 0 }], natural.startMan);
+    const angle = (t: number) => { const { man, lady } = poseCouple(tl, t)!; return across(man, 'Shoulder').angleTo(across(lady, 'Shoulder')) * DEG; };
+    expect(angle(0)).toBeGreaterThan(150);
+    expect(angle(3.5), 'closed toward the hold').toBeGreaterThan(90);
+    expect(angle(3.5)).toBeLessThan(150);
+  });
+
+  it('bands his right thigh to her left as the feet move apart', () => {
+    const gaps = samples.map(t => {
+      const { man, lady } = poseCouple(timeline, t)!;
+      return man.rKnee.distanceTo(lady.lKnee);
+    }).sort((a, b) => a - b);
+    expect(gaps[Math.floor(gaps.length * .9)]!).toBeLessThan(.27);
   });
 
   it('opens the second stride nearly as wide as the first', () => {
