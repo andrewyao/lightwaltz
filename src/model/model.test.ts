@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { FIGURES, getFigure } from '../data/figures';
 import { buildTimeline, manPath } from '../motion/choreography';
-import { dist, EIGHTH } from '../motion/geometry';
+import { dist, EIGHTH, wrapAngle } from '../motion/geometry';
 import { alignmentCompatible, stateCompatible, validate } from './graph';
-import { appendFigure, candidates, DEFAULT_ROOM, defaultStart, generateRoutine, levelsUpTo, routineState, type Routine } from './routine';
+import { appendFigure, candidates, DEFAULT_ROOM, defaultStart, generateRoutine, levelsUpTo, routineState, travelDirections, type Routine } from './routine';
 import { LEVELS, type Figure } from './types';
 
 describe('figure graph', () => {
@@ -107,6 +107,22 @@ describe('routines', () => {
       const planned = routineState(r).body.pos;
       const danced = buildTimeline(r.entries, r.start).events.at(-1)!.man.bodyTo.pos;
       expect(Math.hypot(planned.x - danced.x, planned.y - danced.y), `seed ${seed}`).toBeLessThan(1e-6);
+    }
+  });
+
+  it('never doubles back from one step to the next', () => {
+    for (let seed = 1; seed <= 100; seed++) {
+      const r = generateRoutine({ seed, bars: 64, levels: levelsUpTo('silver') });
+      const steps = r.entries.flatMap((e, i) => {
+        const { body, last } = routineState({ ...r, entries: r.entries.slice(0, i) });
+        return travelDirections(getFigure(e.figureId), body, e.adjust, last?.end.position).map(angle => ({ angle, id: e.figureId }));
+      });
+      for (const [i, { angle, id }] of steps.entries()) {
+        const before = steps[i - 1];
+        if (!before) continue;
+        const turn = Math.abs(wrapAngle(angle - before.angle)) * 180 / Math.PI;
+        expect(turn, `seed ${seed}: ${before.id} -> ${id}`).toBeLessThan(115);
+      }
     }
   });
 

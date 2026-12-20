@@ -261,7 +261,7 @@ const RAW: RawFigure[] = [
     steps: [
       ['1', 'LF fwd', 'RF back', 'fwd', 0],
       ['2', 'RF diag fwd', 'LF diag back', 'diagFwd', 0, S('L')],
-      ['3', 'LF crosses behind RF in PP', 'RF crosses behind LF in PP', 'crossBehind', 0, { position: 'promenade', sway: 'L', rise: [1, 0.3] }],
+      ['3', 'LF crosses behind RF in PP', 'RF crosses behind LF in PP', 'crossBehind', 0, { position: 'promenade', sway: 'L', rise: [1, 0.3], length: 0 }],
     ],
     follows: ['chassePP', 'weaveFromPP'],
   },
@@ -286,12 +286,12 @@ const RAW: RawFigure[] = [
     level: 'bronze',
     start: { alignments: [BACK_LOD, BACK_DC] },
     steps: [
-      ['1', 'LF back, commencing to turn R', 'RF fwd', 'back', 0],
-      ['2', 'RF closes to LF (heel turn)', 'LF side, turning R', 'close', -3, { footwork: 'HT (heel turn)', sway: 'R' }],
-      ['3', 'LF side and slightly back', 'RF diag fwd', 'sideBack', 0, { sway: 'R' }],
+      ['1', 'LF back, commencing to turn R', 'RF fwd', 'back', -1],
+      ['2', 'RF closes to LF (heel turn)', 'LF side, turning R', 'close', -4, { footwork: 'HT (heel turn)', sway: 'R' }],
+      ['3', 'LF side and slightly back', 'RF diag fwd', 'sideBack', -2, { sway: 'R' }],
     ],
-    follows: ['closedChangeRF'],
-    note: 'Review: the chart ends "backing DC"; with 3/8 R from backing LOD the body model ends facing DC.',
+    follows: ['reverseTurn46', 'reverseCorte', 'turningLock'],
+    note: 'Review: turns 7/8 R from backing LOD, so that it ends backing DC as charted and keeps travelling along the LOD.',
   },
   {
     id: 'hesitationChange',
@@ -340,7 +340,7 @@ const RAW: RawFigure[] = [
     steps: [
       ['1', 'LF back', 'RF fwd', 'back', 0],
       ['2', 'RF diag back', 'LF diag fwd', 'diagBack', 1, S('R')],
-      ['3', 'LF crosses behind RF in PP', 'RF crosses behind LF in PP', 'crossBehind', 1, { position: 'promenade', sway: 'R', rise: [1, 0.3] }],
+      ['3', 'LF crosses behind RF in PP', 'RF crosses behind LF in PP', 'crossBehind', 1, { position: 'promenade', sway: 'R', rise: [1, 0.3], length: 0 }],
     ],
     follows: ['chassePP', 'weaveFromPP', 'wing'],
   },
@@ -417,7 +417,7 @@ const RAW: RawFigure[] = [
     id: 'weaveFromPP',
     name: 'Weave from Promenade Position',
     level: 'silver',
-    start: { position: 'promenade', alignments: [DC, LOD, DW] },
+    start: { position: 'promenade', alignments: [DC, LOD] },
     steps: [
       ['1', 'RF fwd and across in PP', 'LF fwd and across in PP', 1, 0],
       ['2', 'LF fwd, turning L', 'RF diag fwd, turning L', 'fwd', 1, { position: 'closed' }],
@@ -426,7 +426,7 @@ const RAW: RawFigure[] = [
       ['2', 'RF back', 'LF fwd', 'back', 1, { position: 'closed' }],
       ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 2],
     ],
-    follows: [...NATURAL_ENTRIES, 'reverseTurn46', 'reverseCorte', 'turningLock'],
+    follows: NATURAL_ENTRIES,
   },
   {
     id: 'closedTelemark',
@@ -460,7 +460,7 @@ const RAW: RawFigure[] = [
     steps: [
       ['1', 'RF back', 'LF fwd', 'back', 0, { beats: 0.5, length: 0.75 }],
       ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0],
-      ['2', 'RF back and slightly side, turning L', 'LF fwd, turning L', 'diagBack', 1, S('R')],
+      ['2', 'RF back and slightly side, turning L', 'LF fwd, turning L', 'back', 1, S('R')],
       ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1, { length: 0.9 }],
     ],
     follows: [...NATURAL_ENTRIES, 'chasseRF'],
@@ -502,7 +502,7 @@ const RAW: RawFigure[] = [
     start: { alignments: [DW, LOD] },
     steps: [
       ['1', 'RF fwd', 'LF back', 'fwd', 0],
-      ['2', 'LF side, turning L', 'RF side, turning L', 'side', 1, { beats: 0.5, sway: 'R' }],
+      ['2', 'LF diag fwd, turning L', 'RF diag back, turning L', 'diagFwd', 1, { beats: 0.5, sway: 'R' }],
       ['&', 'RF closes to LF', 'LF closes to RF', 'close', 0, S('R')],
       ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1],
     ],
@@ -570,9 +570,9 @@ const RAW: RawFigure[] = [
     start: { alignments: [BACK_DC, BACK_LOD] },
     steps: [
       ['1', 'LF back, partner outside', 'RF fwd, outside partner', 'back', 0, { position: 'outside' }],
-      ['2', 'RF side, turning L', 'LF side, turning L', 'side', 2, { beats: 0.5, length: 0.85, position: 'closed', sway: 'R' }],
+      ['2', 'RF side, turning R', 'LF side, turning R', 'side', -2, { beats: 0.5, length: 0.85, position: 'closed', sway: 'R' }],
       ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0, S('R')],
-      ['3', 'RF side and slightly fwd', 'LF side and slightly back', 'sideFwd', 2, { length: 0.9 }],
+      ['3', 'RF side and slightly fwd', 'LF side and slightly back', 'sideFwd', -2, { length: 0.9 }],
     ],
     follows: ['bounceFallaway'],
     note: 'Review: drafted for the side lock that follows the Running Spin Turn, which leaves the LF free.',

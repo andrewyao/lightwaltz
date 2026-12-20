@@ -7,7 +7,7 @@ import { leaderLandings, poseCouple, toWorld } from '../motion/pose';
 import { aim, behindView } from './camera';
 import { leaderView } from './eyes';
 
-const timeline = routineTimeline(generateRoutine({ seed: 3, bars: 48, levels: LEVELS }));
+const timeline = routineTimeline(generateRoutine({ seed: 1, bars: 48, levels: LEVELS }));
 const landings = leaderLandings(timeline);
 
 it('marks where the leader’s shoe really lands', () => {

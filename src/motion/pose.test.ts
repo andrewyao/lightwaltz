@@ -7,7 +7,7 @@ import { buildTimeline, eventAt } from './choreography';
 import { JOINTS, LADY, lowering, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from './pose';
 import { frames, transferBeat } from './swing';
 
-const timeline = routineTimeline(generateRoutine({ seed: 3, bars: 48, levels: LEVELS }));
+const timeline = routineTimeline(generateRoutine({ seed: 1, bars: 48, levels: LEVELS }));
 const natural = buildTimeline([{ figureId: 'naturalTurn', adjust: 0 }], { pos: { x: 0, y: 0 }, heading: 0 });
 const samples = Array.from({ length: 400 }, (_, i) => (i / 400) * timeline.beats);
 

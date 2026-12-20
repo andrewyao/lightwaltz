@@ -5,10 +5,10 @@
  * when near a corner), is within tolerance.
  */
 import { FIGURES, getFigure } from '../data/figures';
-import { buildTimeline, manPath, type TimelineEntry, type Timeline } from '../motion/choreography';
-import { EIGHTH, type Body, type Vec2 } from '../motion/geometry';
+import { buildTimeline, ladyBody, manPath, TEMPLATES, type TimelineEntry, type Timeline } from '../motion/choreography';
+import { EIGHTH, len, lerp2, sub, wrapAngle, type Body, type Vec2 } from '../motion/geometry';
 import { CORNER_SHIFT, matchAlignment, stateCompatible } from './graph';
-import { LEVELS, normEighths, type Eighths, type Figure, type FigureId, type Level } from './types';
+import { LEVELS, normEighths, type Eighths, type Figure, type FigureId, type Level, type Position } from './types';
 
 export interface Room {
   /** Length of the long sides, along x. */
@@ -68,8 +68,25 @@ export function alignmentOn(body: Body, w: number): Eighths {
   return normEighths(headingEighths(body) - lodOf(w));
 }
 
+/** Shifts of the couple shorter than this, in metres, don't read as travel. */
+const TRAVELS = 0.25;
+
+/** Directions the couple's centre travels in, in radians, leaving out steps danced in place. */
+export function travelDirections(figure: Figure, body: Body, adjust: Eighths = 0, from: Position = figure.start.position): number[] {
+  const centre = (man: Body, position: Position) => lerp2(man.pos, ladyBody(man, TEMPLATES[position]).pos, 0.5);
+  let last = centre(body, from);
+  return manPath(figure, body, adjust, from).flatMap((man, i) => {
+    const next = centre(man, figure.steps[i]!.position);
+    const step = sub(next, last);
+    last = next;
+    return len(step) < TRAVELS ? [] : [Math.atan2(step.y, step.x)];
+  });
+}
+
 export interface RoutineState {
   body: Body;
+  /** Direction of the last travelling step, in radians. */
+  direction?: number;
   last?: Figure;
   wall: number;
   alignment: Eighths;
@@ -78,9 +95,11 @@ export interface RoutineState {
 export function routineState(routine: Routine): RoutineState {
   let body = routine.start;
   let last: Figure | undefined;
+  let direction: number | undefined;
   for (const e of routine.entries) {
     const figure = getFigure(e.figureId);
     const path = manPath(figure, body, e.adjust, last?.end.position);
+    direction = travelDirections(figure, body, e.adjust, last?.end.position).at(-1) ?? direction;
     body = path[path.length - 1]!;
     last = figure;
   }
@@ -91,6 +110,7 @@ export function routineState(routine: Routine): RoutineState {
     wall,
     alignment: alignmentOn(body, wall),
     ...(last ? { last } : {}),
+    ...(direction === undefined ? {} : { direction }),
   };
 }
 
@@ -100,6 +120,8 @@ export interface Candidate {
   corner: boolean;
   /** How far, in metres, the figure would take the man past the room margin. */
   overshoot: number;
+  /** How sharply the travel turns going into the figure, in radians. */
+  veer: number;
   /** Distance travelled along the LOD. */
   progress: number;
   /** Distance from the wall the couple dances along, at the end of the figure. */
@@ -138,6 +160,7 @@ export function candidates(routine: Routine, levels: readonly Level[], room: Roo
       const m = matchAlignment(figure, opt.alignment);
       if (!m) continue;
       const path = manPath(figure, state.body, m.adjust, state.last?.end.position);
+      const [first] = travelDirections(figure, state.body, m.adjust, state.last?.end.position);
       const wall = state.wall + (opt.corner ? 1 : 0);
       const lod = (lodOf(wall) * Math.PI) / 4;
       const end = path[path.length - 1]!;
@@ -146,6 +169,7 @@ export function candidates(routine: Routine, levels: readonly Level[], room: Roo
         adjust: m.adjust,
         corner: opt.corner,
         overshoot: path.reduce((worst, b) => Math.max(worst, overshoot(b.pos, room)), 0),
+        veer: first === undefined || state.direction === undefined ? 0 : Math.abs(wrapAngle(first - state.direction)),
         fromWall: wallDistance(end.pos, wall, room),
         progress: (end.pos.x - state.body.pos.x) * Math.cos(lod) + (end.pos.y - state.body.pos.y) * Math.sin(lod),
       });
@@ -191,6 +215,8 @@ export interface GenerateOptions {
 const beatsOf = (r: Routine): number => r.entries.reduce((sum, e) => sum + getFigure(e.figureId).steps.reduce((s, st) => s + st.beats, 0), 0);
 
 const FAR_FROM_WALL = 2.5;
+/** The couple shouldn't double back, so turn the travel further than this only when nothing else fits. */
+const SHARPEST_VEER = (100 * Math.PI) / 180;
 
 function weight(c: Candidate, recent: readonly FigureId[]): number {
   let w = 1 + Math.max(0, c.progress) * 0.4;
@@ -200,9 +226,9 @@ function weight(c: Candidate, recent: readonly FigureId[]): number {
   return w;
 }
 
-/** Candidates in a weighted random order: safe ones first. */
+/** Candidates in a weighted random order: ones that stay on the floor and keep travelling first. */
 function ordered(all: Candidate[], recent: readonly FigureId[], random: () => number): Candidate[] {
-  const keyed = all.map((c) => ({ c, key: (c.overshoot > 0 ? 1 : 0) + Math.pow(random(), 1 / weight(c, recent)) * -1 }));
+  const keyed = all.map((c) => ({ c, key: (c.overshoot > 0 ? 2 : 0) + (c.veer > SHARPEST_VEER ? 1 : 0) + Math.pow(random(), 1 / weight(c, recent)) * -1 }));
   keyed.sort((a, b) => a.key - b.key);
   return keyed.map((k) => k.c);
 }
