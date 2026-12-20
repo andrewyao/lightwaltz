@@ -1,12 +1,30 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
-import { eyeFov, type View } from './eyes';
+import { coupleFrame, toWorld, type CouplePose } from '../motion/pose';
+import { dir } from '../motion/geometry';
+import type { View } from './eyes';
 
 export interface Subject {
   centre: THREE.Vector3;
   /** The man's facing, radians counter-clockwise from +x on the floor. */
   heading: number;
+}
+
+/** Follows the leader from behind, turning with him. A narrow frame stands further back. */
+export function behindView(pose: CouplePose, aspect: number): View {
+  const ahead = toWorld(dir(pose.manBody.heading));
+  const { centre } = coupleFrame(pose);
+  const position = centre.clone().addScaledVector(ahead, -Math.max(4.2, 3.4 / aspect)).setY(2.1);
+  return { position, target: centre.clone().setY(.9), up: new THREE.Vector3(0, 1, 0), fov: 36 };
+}
+
+export function aim(camera: THREE.PerspectiveCamera, view: View): void {
+  camera.fov = view.fov;
+  camera.updateProjectionMatrix();
+  camera.position.copy(view.position);
+  camera.up.copy(view.up);
+  camera.lookAt(view.target);
 }
 
 /**
@@ -54,14 +72,10 @@ export class CameraRig {
     this.controls.update();
   }
 
-  /** Looks through a dancer's eyes. Call `reset` to hand back to the orbit controls. */
-  lookThrough(view: View): void {
+  /** Takes a view that follows the dancers. Call `reset` to hand back to the orbit controls. */
+  follow(view: View): void {
     this.controls.enabled = false;
-    this.camera.fov = eyeFov(this.camera.aspect);
-    this.camera.updateProjectionMatrix();
-    this.camera.position.copy(view.position);
-    this.camera.up.copy(view.up);
-    this.camera.lookAt(view.target);
+    aim(this.camera, view);
   }
 
   update(subject: Subject, dt: number): void {

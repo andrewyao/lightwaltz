@@ -9,7 +9,8 @@ export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   footprints: THREE.Group;
-  resize: () => void;
+  /** Paints a frame. Resizing the canvas calls it too. */
+  draw: () => void;
   lightAt: (centre: THREE.Vector3) => void;
 }
 
@@ -105,12 +106,13 @@ export function createStage(container: HTMLElement, room: Room): Stage {
     camera.updateProjectionMatrix();
     // Resizing clears the canvas, and resize observers run after this
     // frame's render: draw now or the browser shows a blank frame.
-    renderer.render(scene, camera);
+    stage.draw();
   };
+  const stage: Stage = { renderer, scene, camera, footprints, draw: () => renderer.render(scene, camera), lightAt };
   new ResizeObserver(resize).observe(container);
   resize();
 
-  return { renderer, scene, camera, footprints, resize, lightAt };
+  return stage;
 }
 
 const printGeo = (() => {

@@ -240,6 +240,31 @@ button:disabled {
   height: 100%;
 }
 
+/* Frames the part of the canvas that shows the second view. */
+#inset {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  width: min(26vw, 380px, 50vh);
+  aspect-ratio: 4 / 3;
+  padding: 6px 9px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--gold), 0 4px 24px 2px rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+}
+
+#stageWrap:has(#side.open) #inset {
+  right: 314px;
+}
+
+@media (max-width: 700px), (hover: none) and (pointer: coarse) {
+  #inset {
+    display: none;
+  }
+}
+
 #hud {
   position: absolute;
   top: 14px;
@@ -291,10 +316,10 @@ button:disabled {
   position: absolute;
   top: 14px;
   right: 14px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: end;
   gap: 6px;
-  align-items: stretch;
   transition: right 0.2s ease;
 }
 
@@ -307,21 +332,41 @@ button:disabled {
   backdrop-filter: blur(4px);
 }
 
-#viewMenu {
-  display: contents;
+#sideToggle {
+  height: 40px;
 }
 
 #gearToggle {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+}
+
+#viewMenu {
+  grid-column: 1 / -1;
   display: none;
+  flex-direction: column;
+  gap: 6px;
 }
 
-/* Routine sits outside the gear menu; on desktop keep it after the toggles. */
-#sideToggle {
-  order: 1;
+#viewBar.open #viewMenu {
+  display: flex;
 }
 
-#graphToggle {
-  order: 2;
+#cameraModes {
+  display: grid;
+  gap: 2px;
+}
+
+#cameraModes button {
+  text-align: left;
+}
+
+#cameraModes button[aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
 }
 
 label.check {
@@ -555,50 +600,28 @@ label.check {
     font-size: 26px;
   }
 
-  /* Settings collapse behind a gear; Routine stays beside it. */
-  #viewBar {
-    display: grid;
-    grid-template-columns: auto auto;
-    justify-content: end;
-  }
-
-  #sideToggle {
-    order: 0;
-    height: 40px;
-  }
-
-  #viewMenu {
-    grid-column: 1 / -1;
-  }
-
-  #gearToggle {
-    display: block;
-    width: 40px;
-    height: 40px;
-    padding: 0;
-    font-size: 20px;
-    line-height: 1;
-  }
-
-  #viewMenu {
-    display: none;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  #viewBar.open #viewMenu {
-    display: flex;
-  }
-
-  /* Only play/pause and the progress bar remain. */
+  /* Only play/pause, the progress bar and the tempo remain. */
   #transport {
     position: relative;
     flex-wrap: nowrap;
     padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
   }
 
-  #transport > :not(#play, #scrub) {
+  #transport > :not(#play, #scrub, #tempoControl) {
     display: none;
+  }
+
+  /* The unit says enough without the word. */
+  #tempoControl span {
+    display: none;
+  }
+
+  /* iOS zooms the page into a focused control with smaller text. */
+  #tempo {
+    width: 52px;
+    height: 40px;
+    text-align: center;
+    font-size: 16px;
   }
 
   #scrub {

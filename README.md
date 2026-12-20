@@ -29,7 +29,7 @@ Playback has a synthesized oom-pah-pah accompaniment on the same beat clock; the
 
 ## Viewing the dancers
 
-Choose **Demonstration** for a wider view of the couple with smooth tracking. Choose **Leader’s eyes** to look down at the floor as the man, with both bodies translucent. His next step is marked where the shoe will land, with its foot and count, and the two after it are fainter. Step with ← and → to move on. **Step labels** and **Footprints** can be hidden independently. On phones, open the gear menu to find these settings.
+Open the gear menu to choose a camera. Choose **Demonstration** for a wider view of the couple with smooth tracking. Choose **Leader’s eyes** to look down at the floor as the man, with both bodies translucent. His next step is marked where the shoe will land, with its foot and count, and the two after it are fainter. On a desktop, a small window in the bottom right corner shows the view from behind him at the same time. Choose **Leader’s back** to fill the screen with that view, which turns as he does. Step with ← and → to move on. **Step labels** and **Footprints** can be hidden independently. Both settings are in the gear menu. Set **Tempo** beside the progress bar to slow the dance and its music, from 5 to 40 bars a minute.
 
 ## Swing and sway
 

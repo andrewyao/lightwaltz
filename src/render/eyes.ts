@@ -7,10 +7,12 @@ export interface View {
   position: THREE.Vector3;
   target: THREE.Vector3;
   up: THREE.Vector3;
+  /** Vertical field of view, degrees. */
+  fov: number;
 }
 
-/** Vertical field of view. A narrow window needs more to keep both feet in frame. */
-export const eyeFov = (aspect: number) => aspect < 1 ? 92 : 78;
+/** A narrow window needs more to keep both feet in frame. */
+const eyeFov = (aspect: number) => aspect < 1 ? 92 : 78;
 
 /** Beats the gaze takes to move on after a foot lands. */
 const GLANCE = .4;
@@ -22,7 +24,7 @@ const REST = .6;
  * leans towards the next print but stays near his feet, so a backward step
  * shows at the bottom of the frame instead of swinging the view around.
  */
-export function leaderView(timeline: Timeline, pose: CouplePose, beat: number): View {
+export function leaderView(timeline: Timeline, pose: CouplePose, beat: number, aspect: number): View {
   const { head, headFront } = pose.man;
   const position = head.clone().lerp(headFront, .8);
   const ahead = dir(pose.manBody.heading);
@@ -40,7 +42,7 @@ export function leaderView(timeline: Timeline, pose: CouplePose, beat: number): 
     x: eye.x + ahead.x * forward - ahead.y * left,
     y: eye.y + ahead.y * forward + ahead.x * left,
   });
-  return { position, target, up: toWorld(ahead) };
+  return { position, target, up: toWorld(ahead), fov: eyeFov(aspect) };
 }
 
 /** Length of the marker, and how far its centre lies behind the ball of the foot. */

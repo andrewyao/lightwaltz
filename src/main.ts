@@ -3,8 +3,8 @@ import { getFigure } from './data/figures';
 import { appendFigure, candidates, type Candidate, DEFAULT_ROOM, defaultStart, generateRoutine, levelsUpTo, routineState, routineTimeline, type Routine } from './model/routine';
 import { alignmentName, type FigureId, type Level } from './model/types';
 import type { Timeline } from './motion/choreography';
-import { coupleFrame, poseCouple } from './motion/pose';
-import { CameraRig, type Subject } from './render/camera';
+import { coupleFrame, poseCouple, type CouplePose } from './motion/pose';
+import { aim, behindView, CameraRig, type Subject } from './render/camera';
 import { leaderView, NextSteps } from './render/eyes';
 import { BALL_GOWN, DINNER_SUIT, Humanoid } from './render/humanoid';
 import { createStage, drawFootprints } from './render/scene';
@@ -29,7 +29,6 @@ const state = {
   beat: 0,
   playing: false,
   tempo: 29,
-  speed: 1,
   prints: true,
   printsFor: -2,
   currentEntry: -1,
@@ -133,7 +132,10 @@ $('clear').addEventListener('click', () => setRoutine({ start: defaultStart(room
 // ------------------------------------------------------------------ view
 
 const side = $('side');
-$('sideClose').addEventListener('click', () => side.classList.remove('open'));
+$('sideClose').addEventListener('click', () => {
+  side.classList.remove('open');
+  redraw = true;
+});
 
 const viewBar = $('viewBar');
 const gearToggle = $('gearToggle');
@@ -144,6 +146,7 @@ function setMenuOpen(open: boolean): void {
 gearToggle.addEventListener('click', () => setMenuOpen(!viewBar.classList.contains('open')));
 $('sideToggle').addEventListener('click', () => {
   side.classList.toggle('open');
+  redraw = true;
   setMenuOpen(false);
 });
 
@@ -164,7 +167,7 @@ $<HTMLInputElement>('showPrints').addEventListener('change', (e) => {
 // His own view marks his next steps where they will land. The charted prints
 // of the whole figure would crowd them.
 function showPrints(): void {
-  const eyes = cameraMode.value === 'eyes';
+  const eyes = cameraMode === 'eyes';
   stage.footprints.visible = state.prints && !eyes;
   nextSteps.visible = state.prints && eyes;
   redraw = true;
@@ -172,22 +175,65 @@ function showPrints(): void {
 
 const labels = $<HTMLInputElement>('showSteps');
 labels.addEventListener('change', () => { $('hud').hidden = !labels.checked; });
-const cameraMode = $<HTMLSelectElement>('cameraMode');
-cameraMode.addEventListener('change', () => {
-  const eyes = cameraMode.value === 'eyes';
-  if (!eyes) rig.reset(subject, cameraMode.value === 'demo');
+
+type CameraMode = 'orbit' | 'demo' | 'eyes' | 'behind';
+let cameraMode: CameraMode = 'orbit';
+const cameraButtons = [...$('cameraModes').querySelectorAll<HTMLButtonElement>('button')];
+for (const button of cameraButtons) {
+  button.addEventListener('click', () => {
+    setCameraMode(button.dataset.camera as CameraMode);
+    setMenuOpen(false);
+    gearToggle.focus();
+  });
+}
+
+function setCameraMode(mode: CameraMode): void {
+  cameraMode = mode;
+  for (const b of cameraButtons) b.setAttribute('aria-pressed', String(b.dataset.camera === mode));
+  const eyes = mode === 'eyes';
+  if (orbits()) rig.reset(subject, cameraMode === 'demo');
   manBody.fade(eyes ? .14 : undefined, eyes);
   ladyBody.fade(eyes ? .24 : undefined);
   showPrints();
   lastBeat = -1;
-});
+}
+
+/** Whether the user steers the camera, rather than the dancers. */
+const orbits = () => cameraMode === 'orbit' || cameraMode === 'demo';
+
+let pose: CouplePose | undefined;
+const inset = $('inset');
+const insetCamera = stage.camera.clone();
+
+stage.draw = () => {
+  const { renderer, scene, camera } = stage;
+  const eyes = cameraMode === 'eyes';
+  if (pose && eyes) rig.follow(leaderView(state.timeline!, pose, state.beat, camera.aspect));
+  else if (pose && !orbits()) rig.follow(behindView(pose, camera.aspect));
+  renderer.render(scene, camera);
+
+  inset.hidden = !(pose && eyes);
+  // The stylesheet places the window, and leaves it out on phones.
+  const { offsetLeft: x, offsetTop: y, offsetWidth: w, offsetHeight: h, offsetParent } = inset;
+  if (!pose || !offsetParent) return;
+  insetCamera.aspect = w / h;
+  aim(insetCamera, behindView(pose, insetCamera.aspect));
+  const { clientWidth, clientHeight } = offsetParent;
+  const bottom = clientHeight - y - h;
+  renderer.setViewport(x, bottom, w, h);
+  renderer.setScissor(x, bottom, w, h);
+  renderer.setScissorTest(true);
+  manBody.solidly(() => ladyBody.solidly(() => renderer.render(scene, insetCamera)));
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, clientWidth, clientHeight);
+};
 
 let subject: Subject = { centre: new THREE.Vector3(), heading: 0 };
 
 // ------------------------------------------------------------------ transport
 
 const band = new WaltzBand();
-const beatsPerSecond = () => ((state.tempo * 3) / 60) * state.speed;
+const beatsPerSecond = () => (state.tempo * 3) / 60;
 
 const playBtn = $<HTMLButtonElement>('play');
 function setPlaying(p: boolean): void {
@@ -219,12 +265,10 @@ scrub.addEventListener('input', () => {
   state.beat = Number(scrub.value);
   band.reset();
 });
-$<HTMLInputElement>('tempo').addEventListener('change', (e) => {
-  state.tempo = Math.min(40, Math.max(10, Number((e.target as HTMLInputElement).value) || 29));
-  band.reset();
-});
-$<HTMLSelectElement>('speed').addEventListener('change', (e) => {
-  state.speed = Number((e.target as HTMLSelectElement).value);
+const tempo = $<HTMLInputElement>('tempo');
+tempo.addEventListener('change', () => {
+  state.tempo = Math.min(Number(tempo.max), Math.max(Number(tempo.min), Number(tempo.value) || 29));
+  tempo.value = String(state.tempo);
   band.reset();
 });
 $<HTMLInputElement>('music').addEventListener('change', (e) => {
@@ -309,9 +353,9 @@ function frame(now: number): void {
     lastTimeline = tl;
     updateDancers(tl);
   }
-  if (cameraMode.value !== 'eyes') rig.update(subject, state.playing ? dt : 0);
+  if (orbits()) rig.update(subject, state.playing ? dt : 0);
   if (changed || redraw) {
-    stage.renderer.render(stage.scene, stage.camera);
+    stage.draw();
     redraw = false;
   }
   hudTimer -= dt;
@@ -323,17 +367,14 @@ function frame(now: number): void {
 }
 
 function updateDancers(tl: Timeline | undefined): void {
-  const pose = tl ? poseCouple(tl, Math.min(state.beat, tl.beats - 1e-6)) : undefined;
+  pose = tl ? poseCouple(tl, Math.min(state.beat, tl.beats - 1e-6)) : undefined;
   for (const o of [manBody, ladyBody]) o.visible = !!pose;
 
   if (pose && tl) {
     const past = poseCouple(tl, Math.max(0, state.beat - 0.24)) ?? pose;
     manBody.updateCouple(ladyBody, pose, past, state.beat);
     subject = coupleFrame(pose);
-    if (cameraMode.value === 'eyes') {
-      rig.lookThrough(leaderView(tl, pose, state.beat));
-      nextSteps.update(tl, state.beat);
-    }
+    if (cameraMode === 'eyes') nextSteps.update(tl, state.beat);
 
     if (pose.event.entryIndex !== state.currentEntry) {
       state.currentEntry = pose.event.entryIndex;

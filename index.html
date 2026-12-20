@@ -9,7 +9,7 @@
   <body>
     <div id="app">
       <main id="stageWrap">
-        <div id="stage"></div>
+        <div id="stage"><div id="inset" hidden>Leader’s back</div></div>
         <aside id="side">
           <button id="sideClose" aria-label="Close">×</button>
           <section class="panel">
@@ -54,11 +54,12 @@
           <button id="sideToggle">Routine</button>
           <button id="gearToggle" aria-label="Settings" aria-expanded="false">⚙</button>
           <div id="viewMenu">
-            <select id="cameraMode" aria-label="Camera preset">
-              <option value="orbit">Orbit camera</option>
-              <option value="demo">Demonstration</option>
-              <option value="eyes">Leader’s eyes</option>
-            </select>
+            <div id="cameraModes" role="group" aria-label="Camera">
+              <button data-camera="orbit" aria-pressed="true">Orbit camera</button>
+              <button data-camera="demo" aria-pressed="false">Demonstration</button>
+              <button data-camera="eyes" aria-pressed="false">Leader’s eyes</button>
+              <button data-camera="behind" aria-pressed="false">Leader’s back</button>
+            </div>
             <label class="check"><input id="showSteps" type="checkbox" checked /> Step labels</label>
             <label class="check"><input id="music" type="checkbox" checked /> Music</label>
             <label class="check"><input id="showPrints" type="checkbox" checked /> Footprints</label>
@@ -82,15 +83,7 @@
           <button id="stepFwd" title="Next step">⏭</button>
           <input id="scrub" type="range" min="0" max="1" step="0.01" value="0" />
           <span id="clock" class="mono"></span>
-          <label>Tempo <input id="tempo" type="number" min="10" max="40" value="29" /> bars/min</label>
-          <label>Speed
-            <select id="speed">
-              <option value="0.25">¼×</option>
-              <option value="0.5">½×</option>
-              <option value="0.75">¾×</option>
-              <option value="1" selected>1×</option>
-            </select>
-          </label>
+          <label id="tempoControl"><span>Tempo</span> <input id="tempo" type="number" inputmode="numeric" min="5" max="40" value="29" /> bars/min</label>
         </footer>
       </main>
     </div>

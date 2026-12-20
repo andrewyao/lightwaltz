@@ -132,6 +132,16 @@ export class Humanoid extends THREE.Group {
     }
   }
 
+  /** Draws with the body solid, then fades it again. */
+  solidly(draw: () => void) {
+    const faded = [...this.solid.keys()].map(mesh => [mesh, mesh.material] as const);
+    for (const [mesh, material] of this.solid) mesh.material = material;
+    this.head.visible = this.collar.visible = true;
+    draw();
+    for (const [mesh, material] of faded) mesh.material = material;
+    this.head.visible = this.collar.visible = !this.inside;
+  }
+
   updateCouple(follower: Humanoid, pose: { man: Skeleton; lady: Skeleton }, past: { man: Skeleton; lady: Skeleton }, beat = 0) {
     follower.update(pose.lady, pose.man, past.lady, beat);
     this.update(pose.man, pose.lady, past.man, beat);
