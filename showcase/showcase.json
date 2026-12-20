@@ -1,0 +1,10 @@
+{
+  "title": "Light Waltz",
+  "built": "December 2026",
+  "description": "Build a waltz routine from ISTD figures, Newcomer to Gold, and watch a couple dance it in 3D from any angle. Generate a routine or choose each figure yourself, with music, footprints and step labels.",
+  "github": "https://github.com/andrewyao/lightwaltz",
+  "open": {
+    "href": "/waltz/",
+    "label": "Open lightwaltz"
+  }
+}
