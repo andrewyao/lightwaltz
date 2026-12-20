@@ -30,43 +30,43 @@ const BACK_LOD = 4;
 const BACK_DC = -3;
 
 /** In the corner where the first wall begins, which the lap comes back to. */
-const START: Body = { pos: { x: -8.9, y: -3.4 }, heading: DW * EIGHTH };
+const START: Body = { pos: { x: -9.25, y: -3.3 }, heading: DW * EIGHTH };
 
 export const LAP: readonly (readonly SetFigure[])[] = [
   [
     { id: 'preparationStep', finish: DW, veer: 0, off: 0 },
     { id: 'naturalSpinTurn', finish: BACK_DC, veer: 0, off: 15 },
-    { id: 'reverseTurn46', finish: DW, veer: 22, off: 15 },
-    { id: 'whisk', finish: DW, veer: 25, off: 15 },
-    { id: 'chassePP', finish: DW, veer: 5, off: 10 },
-    { id: 'naturalTurn13', finish: BACK_LOD, veer: 0, off: 8 },
-    // Closing without weight keeps the LF free for the change, which then frees the RF for the corner.
-    { id: 'hesitationChange', finish: DC, veer: -2, off: 4 },
-    { id: 'closedChangeLF', finish: LOD, veer: 12, off: 10 },
-  ],
-  [
-    { id: 'underturnedSpinTurn', finish: BACK_DC, veer: 0, off: 11, corner: true },
-    { id: 'reverseTurn46', finish: DW, veer: 5, off: 13 },
-    { id: 'whisk', finish: DW, veer: 25, off: 15 },
-    { id: 'chassePP', finish: DW, veer: 6, off: 9 },
-  ],
-  [
-    { id: 'underturnedSpinTurn', finish: BACK_DC, veer: 0, off: 10, corner: true },
     { id: 'reverseTurn46', finish: DW, veer: 25, off: 15 },
+    { id: 'whisk', finish: DW, veer: 25, off: 15 },
+    { id: 'chassePP', finish: DW, veer: 9, off: 9 },
+    { id: 'naturalTurn13', finish: BACK_LOD, veer: 0, off: 7 },
+    // Closing without weight keeps the LF free for the change, which then frees the RF for the corner.
+    { id: 'hesitationChange', finish: DC, veer: -1, off: 5 },
+    { id: 'closedChangeLF', finish: LOD, veer: 14, off: 10 },
+  ],
+  [
+    { id: 'underturnedSpinTurn', finish: BACK_DC, veer: 0, off: 13, corner: true },
+    { id: 'reverseTurn46', finish: DW, veer: 7, off: 14 },
+    { id: 'whisk', finish: DW, veer: 25, off: 15 },
+    { id: 'chassePP', finish: DW, veer: 7, off: 11 },
+  ],
+  [
+    { id: 'underturnedSpinTurn', finish: BACK_DC, veer: 0, off: 13, corner: true },
+    { id: 'reverseTurn46', finish: DW, veer: 22, off: 15 },
     // The reverse turn leaves the LF free, so a change links it to the natural turn.
     { id: 'closedChangeLF', finish: DW, veer: 25, off: 15 },
     { id: 'naturalTurn13', finish: BACK_DC, veer: 0, off: -5 },
     { id: 'outsideChangePP', finish: DW, veer: -25, off: -15 },
-    { id: 'chassePP', finish: DW, veer: -10, off: -4 },
-    { id: 'naturalTurn13', finish: BACK_LOD, veer: 0, off: 0 },
-    { id: 'backWhisk', finish: DW, veer: -24, off: -3 },
-    { id: 'chassePP', finish: DW, veer: -18, off: 0 },
+    { id: 'chassePP', finish: DW, veer: -12, off: -3 },
+    { id: 'naturalTurn13', finish: BACK_LOD, veer: 0, off: 1 },
+    { id: 'backWhisk', finish: DW, veer: -25, off: -3 },
+    { id: 'chassePP', finish: DW, veer: -19, off: -1 },
   ],
   [
     // Both bars turn 1/8 less than usual, which adds up to the corner.
-    { id: 'naturalTurn13', finish: BACK_DW, veer: 0, off: 0, corner: true },
-    { id: 'hesitationChange', finish: DC, veer: 3, off: -1 },
-    { id: 'reverseTurn', finish: DW, veer: 4, off: 11 },
+    { id: 'naturalTurn13', finish: BACK_DW, veer: 0, off: -1, corner: true },
+    { id: 'hesitationChange', finish: DC, veer: 0, off: -1 },
+    { id: 'reverseTurn', finish: DW, veer: 2, off: 13 },
     { id: 'closedChangeLF', finish: DW, veer: 25, off: 15 },
   ],
 ];

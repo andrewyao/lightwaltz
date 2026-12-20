@@ -12,7 +12,7 @@
  */
 import type { Count, Direction, Eighths, Figure, FigureId, Foot, Level, Position, Step } from '../model/types';
 
-type Extras = Partial<Pick<Step, 'beats' | 'length' | 'position' | 'weight' | 'rise' | 'sway' | 'footwork' | 'manHolds'>>;
+type Extras = Partial<Pick<Step, 'beats' | 'length' | 'position' | 'weight' | 'rise' | 'sway' | 'footwork' | 'manHolds' | 'settles'>>;
 type RawStep = [Count, string, string, Direction, Eighths, Extras?];
 
 interface RawFigure {
@@ -79,6 +79,7 @@ function buildFigure(raw: RawFigure): Figure {
       turn,
       position,
       weight: !x.manHolds && (x.weight ?? true),
+      settles: x.settles ?? false,
       manHolds: x.manHolds ?? false,
       rise: x.rise ?? DEFAULT_RISE[count],
       sway: x.sway ?? null,
@@ -151,13 +152,13 @@ const RAW: RawFigure[] = [
     name: 'Preparation Step',
     level: 'newcomer',
     start: { alignments: [DW, LOD] },
-    istdWithoutWeight: true,
     steps: [
-      ['1', 'LF side without weight, RF stays', 'RF side without weight, LF stays', 'side', 0, { beats: 2, length: 0.35, weight: false, footwork: 'T', rise: NO_RISE }],
-      ['3', 'LF fwd', 'RF back', 'fwd', 0, { length: 0.6, footwork: 'HT', rise: NO_RISE }],
+      ['1', 'LF side', 'RF side', 'side', 0, { length: 0.4, footwork: 'T', rise: NO_RISE, settles: true }],
+      ['2', 'RF takes the weight in place', 'LF takes the weight in place', 'side', 0, { length: 0.4, footwork: 'T', rise: NO_RISE, settles: true }],
+      ['3', 'LF fwd', 'RF back', 'fwd', 0, { length: 0.85, footwork: 'HT', rise: NO_RISE }],
     ],
     follows: NATURAL_ENTRIES,
-    note: 'Danced once, before the first bar. The RF keeps the weight while the LF steps to the side, then the LF steps forward and frees the RF for a natural figure.',
+    note: 'Danced once, before the first bar. The weight goes onto the LF to the side, back over the RF where it stands, then forward with the LF following to receive it.',
   },
   {
     id: 'closedChangeRF',
@@ -261,9 +262,9 @@ const RAW: RawFigure[] = [
       ['1', 'RF fwd', 'LF back', 'fwd', 0],
       ['2', 'LF side', 'RF side', 'side', -2, S('R')],
       ['3', 'RF closes to LF', 'LF closes to RF', 'close', -1, S('R')],
-      ['1', 'LF back, pivoting R', 'RF fwd, pivoting R', 'back', -4, { length: 0.3, footwork: 'TH (pivot)', rise: [0, 0.2] }],
-      ['2', 'RF fwd, continuing to turn', 'LF back and slightly side', 'fwd', -2, { length: 0.45 }],
-      ['3', 'LF side and slightly back', 'RF diag fwd', 'sideBack', -1, { length: 0.35 }],
+      ['1', 'LF back, pivoting R', 'RF fwd, pivoting R', 'back', -4, { length: 0.7, footwork: 'TH (pivot)', rise: [0, 0.2] }],
+      ['2', 'RF fwd, continuing to turn', 'LF back and slightly side', 'fwd', -2, { length: 0.7 }],
+      ['3', 'LF side and slightly back', 'RF diag fwd', 'sideBack', -1, { length: 0.6 }],
     ],
     follows: ['reverseTurn46', 'reverseCorte', 'turningLock'],
   },
@@ -276,9 +277,9 @@ const RAW: RawFigure[] = [
       ['1', 'RF fwd', 'LF back', 'fwd', 0],
       ['2', 'LF side', 'RF side', 'side', -2, S('R')],
       ['3', 'RF closes to LF', 'LF closes to RF', 'close', -1, S('R')],
-      ['1', 'LF back, pivoting R', 'RF fwd, pivoting R', 'back', -3, { length: 0.3, footwork: 'TH (pivot)', rise: [0, 0.2] }],
-      ['2', 'RF fwd, continuing to turn', 'LF back and slightly side', 'fwd', -1, { length: 0.45 }],
-      ['3', 'LF side and slightly back', 'RF diag fwd', 'sideBack', -1, { length: 0.35 }],
+      ['1', 'LF back, pivoting R', 'RF fwd, pivoting R', 'back', -3, { length: 0.7, footwork: 'TH (pivot)', rise: [0, 0.2] }],
+      ['2', 'RF fwd, continuing to turn', 'LF back and slightly side', 'fwd', -1, { length: 0.7 }],
+      ['3', 'LF side and slightly back', 'RF diag fwd', 'sideBack', -1, { length: 0.6 }],
     ],
     follows: ['reverseTurn46', 'reverseCorte'],
     note: 'Danced at a corner: turns 1/4 less than the Natural Spin Turn, so it ends backing DC of the new LOD.',
@@ -669,9 +670,9 @@ const RAW: RawFigure[] = [
       ['1', 'RF fwd', 'LF back', 'fwd', 0],
       ['2', 'LF side', 'RF side', 'side', -2, S('R')],
       ['3', 'RF closes to LF', 'LF closes to RF', 'close', -1, S('R')],
-      ['1', 'LF back, pivoting R', 'RF fwd, pivoting R', 'back', -4, { length: 0.3, footwork: 'TH (pivot)', rise: [0, 0.2] }],
-      ['2', 'RF fwd, continuing to turn', 'LF back, continuing to turn', 'fwd', -2, { beats: 0.5, length: 0.45 }],
-      ['&', 'LF side', 'RF side', 'side', -1, { length: 0.35 }],
+      ['1', 'LF back, pivoting R', 'RF fwd, pivoting R', 'back', -4, { length: 0.7, footwork: 'TH (pivot)', rise: [0, 0.2] }],
+      ['2', 'RF fwd, continuing to turn', 'LF back, continuing to turn', 'fwd', -2, { beats: 0.5, length: 0.7 }],
+      ['&', 'LF side', 'RF side', 'side', -1, { length: 0.6 }],
       ['3', 'RF back, partner outside', 'LF fwd, outside partner', 'back', 0, { position: 'outside', sway: 'L' }],
     ],
     follows: ['backSideLock', 'outsideChange', 'backLock'],

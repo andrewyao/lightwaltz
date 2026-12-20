@@ -33,7 +33,7 @@ export interface DancerFrame {
 // two derivatives at the edge. Overlap the blends on a closing step
 // so travel continues into the next drive as the feet collect.
 function blendAt(a: StepEvent | undefined, b: StepEvent | undefined, distance: number) {
-  if (!a || !b || held(a) || held(b)) return 0;
+  if (!a || !b || held(a) || held(b) || a.step.settles) return 0;
   const radius = .9 * Math.min(actionBeats(a), actionBeats(b));
   const x = Math.max(0, 1 - distance / radius);
   return radius * x ** 3 * (4 - x) / 16;
@@ -81,7 +81,8 @@ function holdAt(tl: Timeline, i: number, t: number) {
   return at;
 }
 
-function travel(tl: Timeline, t: number) {
+/** Where the couple's shared centre has travelled to. */
+function centreAt(tl: Timeline, t: number): Vec2 {
   const i = eventAt(tl, t);
   const e = tl.events[i]!;
   const prev = tl.events[i - 1];
@@ -89,7 +90,8 @@ function travel(tl: Timeline, t: number) {
   const dt = actionBeats(e);
   const raw = clamp((t - e.t0) / dt, 0, 1);
   // A held step settles into its shape instead of stopping dead.
-  const u = held(e) ? Math.sin((raw * Math.PI) / 2) : raw;
+  const u = held(e) ? Math.sin((raw * Math.PI) / 2)
+    : raw + (e.step.settles ? raw ** 2 * (1 - raw) : 0) - (prev?.step.settles ? raw * (1 - raw) ** 2 : 0);
   const before = blendAt(prev, e, dt * u);
   const after = blendAt(e, next, dt * (1 - u));
   const curve = (a: number, b: number, previous: number, following: number) => {
@@ -103,7 +105,13 @@ function travel(tl: Timeline, t: number) {
   const b = middle(e.man.bodyTo, e.lady.bodyTo);
   const c = prev ? middle(prev.man.bodyFrom, prev.lady.bodyFrom) : a;
   const d = next ? middle(next.man.bodyTo, next.lady.bodyTo) : b;
-  const centre = { x: curve(a.x, b.x, c.x, d.x), y: curve(a.y, b.y, c.y, d.y) };
+  return { x: curve(a.x, b.x, c.x, d.x), y: curve(a.y, b.y, c.y, d.y) };
+}
+
+/** The bodies turned as at `t`, over ground covered as at `t + lead`. */
+function travel(tl: Timeline, t: number, lead = 0) {
+  const i = eventAt(tl, t);
+  const centre = centreAt(tl, clamp(t + lead, 0, tl.beats));
   const heading = headingAt(tl, i, t);
   const { facing, fwd: forward, left } = holdAt(tl, i, t);
   // The hips settle inside the foot tracks in close hold. Keep the
@@ -132,7 +140,8 @@ function feetAt(
   // then catch up to the same footprint without delaying the beat.
   const release = landing && landing.foot !== step.foot ? 1 - load : 0;
   const u = step.hold ? 0 : phase * (1 - release ** 2);
-  const v = smoothstep(u);
+  // Leave the floor softly, after the body.
+  const v = smoothstep(u * (.85 + .15 * u));
   const touch = lerp(fromTouch ? 1 : 0, step.weight ? 0 : 1, v);
   const swing = Math.sin(Math.PI * u);
   // Fold the trailing knee before the foot passes the body. As that
@@ -205,6 +214,9 @@ function swingPoints(tl: Timeline): Swing {
       addPoint({ t: e.t1, rise: 0, sway: 0 });
     } else if (count === '1') {
       addPoint({ t: e.t0 + .58, rise: 0, sway: 0, drive: e });
+    } else if (tl.events[i - 1]?.step.settles && !e.step.settles) {
+      // Load the standing knee, to drive off it.
+      addPoint({ t: e.t0 - .05, rise: 0, sway: 0, drive: e });
     } else if (count === '3') {
       const scale = !weight ? .8 : position === 'closed' ? 1 : .9;
       const height = rise[0] * scale;
@@ -299,6 +311,12 @@ export function transferBeat(ev: StepEvent): number {
   return lerp(ev.t0, ev.t0 + actionBeats(ev), fraction);
 }
 
+/**
+ * How far ahead of the beat the bodies travel, in beats. It stays steady: a
+ * surge on each step would make them lurch and stall.
+ */
+const BODY_LEAD = .09;
+
 export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; lady: DancerFrame; swinging: number; takeoff: number } {
   const ev = tl.events[i]!;
   const t = lerp(ev.t0, ev.t1, u);
@@ -311,15 +329,18 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
   const swingStep = contact === ev && next ? next : ev;
   const prev = swingStep === ev ? previous : ev;
   // The trailing foot stays where it is until a held step is nearly over.
-  const takeoff = prev ? Math.max(transferBeat(prev), held(prev) ? prev.t1 - 0.4 : 0) : swingStep.t0;
+  // From rest, it waits for the body to move off first.
+  const rested = swingStep.step.settles && !prev ? swingStep.t0 + .1 : prev?.step.settles && !swingStep.step.settles ? prev.t1 + .1 : 0;
+  const takeoff = Math.max(rested, prev ? Math.max(transferBeat(prev), held(prev) ? prev.t1 - 0.4 : 0) : swingStep.t0);
   const landing = transferBeat(swingStep);
   const phase = clamp((t - takeoff) / (landing - takeoff), 0, 1);
-  // Both hips advance together as the standing leg loads, before the
-  // free shoe passes. Ease back to the chart timing by the next contact.
-  const push = prev?.man.weight && prev.lady.weight && !held(prev)
-    ? .03 * (landing - takeoff) * load * Math.sin(Math.PI * phase) ** 2 : 0;
   const delay = .14 * smoothstep(t / .6) * smoothstep((tl.beats - t) / .5);
-  const { man, lady, facing, bearing } = travel(tl, t - delay + push);
+  // The body is already on its way when a foot leaves, and the foot passes
+  // beneath it to catch the weight.
+  const passing = prev?.man.weight && prev.lady.weight && !held(prev) && !prev.step.settles
+    ? .03 * (landing - takeoff) * load * Math.sin(Math.PI * phase) ** 2 : 0;
+  const lead = BODY_LEAD * smoothstep(t / .6) * smoothstep((tl.beats - t) / .5);
+  const { man, lady, facing, bearing } = travel(tl, t - delay + passing, lead);
   const ahead = travel(tl, Math.min(tl.beats, t + .27));
   const feet = (who: 'man' | 'lady', body: Body) => {
     // A touch or a hold leaves the current supporting leg loaded.
@@ -331,12 +352,12 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
     return feetAt(swingStep[who], phase, body, touched, landed, load);
   };
   const { rise, compression, stride, sway, contra } = swingAt(tl, t);
-  const lead = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.55, -0.55, 0.55);
+  const shoulders = clamp((ahead.man.heading - man.heading) * 0.85 + contra * compression * 0.55, -0.55, 0.55);
   const promenade = clamp((Math.PI - facing) / (Math.PI * 110 / 180), 0, 1);
   // Follow the line between the partners as they change sides, to keep the
   // frame within reach. In promenade the shoulders open with the hips.
   const closed = Math.atan2(TEMPLATES.closed.left, TEMPLATES.closed.fwd);
-  const twist = lerp(bearing, closed, OPEN.man * promenade) + 0.34 + 0.6 * lead;
+  const twist = lerp(bearing, closed, OPEN.man * promenade) + 0.34 + 0.6 * shoulders;
   const shared = { rise, compression, stride, promenade };
   return {
     swinging: swingStep === ev ? i : i + 1,

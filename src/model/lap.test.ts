@@ -95,6 +95,8 @@ it('names each wall, starting again after a lap', () => {
 
 it('never doubles back', () => {
   const dirs = lap.entries.flatMap((e, i) => {
+    // The preparation goes out and back on purpose.
+    if (e.figureId === 'preparationStep') return [];
     const { body, last } = before(i);
     return travelDirections(getFigure(e.figureId), body, e.adjust, last?.end.position, e.veer);
   });

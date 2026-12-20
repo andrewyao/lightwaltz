@@ -602,6 +602,8 @@ interface Shoe extends Print {
   free: number;
   /** The other foot closes to this one next, so keep room for both. */
   pair?: boolean;
+  /** Steps off again while the landing shoe stands, so that shoe need not keep clear of it through the turn. */
+  leaves?: boolean;
   /** Where this shoe crosses the other, if it may shift from there by up to `CROSS.give`. */
   crossed?: Vec2;
 }
@@ -635,6 +637,7 @@ function separate(shoes: readonly Shoe[], hips: number, passing = false) {
   for (const [i, a] of shoes.entries()) {
     for (const b of shoes.slice(i + 1)) {
       if (!a.free && !b.free) continue;
+      if (a.who === b.who && (a.leaves || b.leaves)) continue;
       const side = Math.sign(LANE[a.who][a.foot] - LANE[b.who][b.foot]);
       const partners = a.who !== b.who;
       const closing = partners && (a.pair || b.pair);
@@ -784,13 +787,18 @@ function footprints(timeline: Timeline) {
         // The standing shoes then swivel side by side. Only by the end of
         // the turn is the closing foot there too.
         for (const [k, hips] of [facing, ...stance.map(s => s.facing)].entries()) {
-          const turned = shoes.map(s => ({ ...s, pair: s.pair && k === stance.length, heading: swivel(s, hips[s.who]) }));
+          const turned = shoes.map(s => ({ ...s, pair: s.pair && k === stance.length, leaves: k > 0 && !!next && next[s.who].foot === s.foot && !next[s.who].hold, heading: swivel(s, hips[s.who]) }));
           separate(turned, hips.couple);
           turned.forEach(({ ball }, k) => { shoes[k]!.ball = ball; });
         }
       }
     }
     for (const who of ROLES) {
+      // A foot that takes the weight where it stands keeps its print.
+      if (dist(ev[who].footFrom, ev[who].footTo) < .02 && !ev[who].hold) {
+        out[who].steps.push(standingPrint(timeline, out[who], who, ev[who].foot, i));
+        continue;
+      }
       const { ball, heading, waits = false } = shoes.find(s => s.who === who && s.foot === ev[who].foot)!;
       out[who].steps.push({ ball, heading, waits });
     }
@@ -1093,7 +1101,8 @@ function detours(timeline: Timeline, f: Frames) {
   });
   const none = () => raw.map((): Vec2 => ({ x: 0, y: 0 }));
   let out = { man: none(), lady: none() };
-  if (!stepsThrough(ev)) for (let round = 0; round < 4; round++) {
+  // Feet set apart together travel side by side, with nothing to go round.
+  if (!stepsThrough(ev) && !ev.step.settles) for (let round = 0; round < 4; round++) {
     const parted = { man: none(), lady: none() };
     raw.forEach(({ shoes, heading }, k) => {
       const moved = shoes.map(s => ({ ...s, ball: s.free ? add(s.ball, out[s.who][k]!) : s.ball }));

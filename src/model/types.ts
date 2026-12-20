@@ -43,6 +43,8 @@ export interface Step {
   position: Position;
   /** False when the foot moves without taking weight (drag, hesitation). */
   weight: boolean;
+  /** The body comes to rest over this foot before it moves on, instead of travelling through. */
+  settles: boolean;
   /** The man stays still on this step while the lady moves: no foot of his moves. */
   manHolds: boolean;
   /** Rise level [when the step lands, at the end of the step], 0 = down, 1 = up on toes. */

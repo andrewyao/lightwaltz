@@ -19,7 +19,7 @@ export interface Room {
   margin: number;
 }
 
-export const DEFAULT_ROOM: Room = { width: 20.5, depth: 12, margin: 0.8 };
+export const DEFAULT_ROOM: Room = { width: 20.8, depth: 12.5, margin: 0.8 };
 
 export interface RoutineEntry extends TimelineEntry {
   /** True when this figure took the couple around a corner onto the next wall. */
