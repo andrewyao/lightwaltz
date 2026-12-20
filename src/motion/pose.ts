@@ -194,7 +194,8 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
   const clearance = lerp(0.41, 0.19, rise) - .08 * smoothstep(foot.pitch / .09);
   const blend = Math.max(0, clearance - Math.abs(required - pitch));
   // A heel lead can't gain reach by rolling up onto the toe.
-  const roll = 1 - (1 - rise) * smoothstep((back - .36) / .35);
+  // Its stride may run diagonally to the shoe, as in promenade.
+  const roll = 1 - (1 - rise) * Math.max(smoothstep((back - .36) / .35), smoothstep(-foot.pitch / .09));
   const release = pitch + roll * (Math.max(0, required - pitch) + blend ** 2 / (4 * clearance));
   const cap = p===LADY ? .21 : .12;
   const angle = release < .84 ? release : .84 + cap * Math.tanh((release - .84) / cap);

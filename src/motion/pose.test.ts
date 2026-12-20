@@ -524,6 +524,32 @@ describe('pose', () => {
     }
   });
 
+  it('lands every forward step on one with the heel, then holds the shoe still', () => {
+    for (const figure of FIGURES) {
+      const before = FIGURES.find(f => f.follows.includes(figure.id));
+      const entries = [...(before ? [before.id] : []), figure.id].map(figureId => ({ figureId, adjust: 0 }));
+      const tl = buildTimeline(entries, natural.startMan);
+      for (const [i, e] of tl.events.entries()) {
+        if (e.entryIndex !== entries.length - 1 || e.step.count !== '1') continue;
+        for (const [who, size] of [['man', MAN], ['lady', LADY]] as const) {
+          if (!/^[LR]F (diag )?fwd/.test(e.step[who])) continue;
+          const side = e[who].foot === 'L' ? 'l' : 'r';
+          const name = `${figure.id} step ${e.stepIndex + 1}, ${who}`;
+          const at = (t: number) => poseCouple(tl, Math.min(t, tl.beats - 1e-6))![who];
+          const contact = transferBeat(e);
+          const landing = at(contact);
+          const v = landing[`${side}Toe`].clone().sub(landing[`${side}Ankle`]);
+          const pitch = Math.atan2(-v.y, Math.hypot(v.x, v.z)) - Math.atan2(size.ankle - TOE_HEIGHT, size.foot);
+          expect(pitch, name).toBeLessThan(-.08);
+          const next = tl.events[i + 1];
+          const flat = at(contact + .3 * e.step.beats)[`${side}Toe`];
+          const later = at(next ? transferBeat(next) : tl.beats)[`${side}Toe`];
+          expect(Math.hypot(later.x - flat.x, later.z - flat.z), name).toBeLessThan(.03);
+        }
+      }
+    }
+  });
+
   it('keeps support on the standing foot during holds and unweighted touches', () => {
     for (const figure of FIGURES) {
       const tl = buildTimeline([{ figureId: figure.id, adjust: 0 }], natural.startMan);

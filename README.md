@@ -33,7 +33,7 @@ Open the gear menu to choose a camera. Choose **Demonstration** for a wider view
 
 ## Swing and sway
 
-The couple starts moving through the standing legs as the free shoes brush the floor. On a forward drive the heel touches first and the sole rolls down as the knee takes the weight. Going backward, the toe reaches first and the heel settles later. Both partners transfer weight over the same fraction of the count, except when one dancer holds or touches without taking weight.
+The couple starts moving through the standing legs as the free shoes brush the floor. On every forward step on one the heel touches first and the sole rolls down as the knee takes the weight. Going backward, the toe reaches first and the heel settles later. Both partners transfer weight over the same fraction of the count, except when one dancer holds or touches without taking weight.
 
 On a full travelling bar, the couple lowers into the first stride, carries the weight across on two and rises as the feet collect on three. The knees and heels follow a shared arc between the low point and the crest. The hips travel 10 cm into the sway so the line inclines from the feet, and the opposite shoulder swings into each drive. Sway passes through centre as the partners change sides. Their travel continues through a foot closure, while a charted hold settles into its shape.
 

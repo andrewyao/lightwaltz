@@ -208,8 +208,8 @@ export function buildTimeline(entries: readonly TimelineEntry[], startMan: Body)
         step,
         t0: t,
         t1: t + step.beats,
-        man: placeFoot(manFeet, step, man, manTo, step.dir === 'close', close),
-        lady: placeFoot(ladyFeet, ladyStep, lady, ladyTo, step.lady.includes('closes'), ladyClose),
+        man: placeFoot(manFeet, step, step.man, man, manTo, step.dir === 'close', close),
+        lady: placeFoot(ladyFeet, ladyStep, step.lady, lady, ladyTo, step.lady.includes('closes'), ladyClose),
         positionFrom: position,
         positionTo: step.position,
         riseFrom: rise,
@@ -234,16 +234,19 @@ export function buildTimeline(entries: readonly TimelineEntry[], startMan: Body)
 }
 
 /** Moves the stepping foot in `feet` and returns the step. */
-function placeFoot(feet: Feet, step: Step, from: Body, to: Body, closing: boolean, close?: Body): DancerStep {
+function placeFoot(feet: Feet, step: Step, action: string, from: Body, to: Body, closing: boolean, close?: Body): DancerStep {
   // Reach past the body on a long heel lead. Step directions are the
   // leader's, so on a back step the follower is the one driving forward.
   const facing = dir(from.heading);
   const travel = sub(to.pos, from.pos);
   const along = travel.x * facing.x + travel.y * facing.y;
   const drive = step.count === '1' && along > 1;
-  // Footwork describes the leader. Resolve the direction separately for
-  // each partner, including forward travel together in promenade.
-  const rolling = step.weight && !closing && step.count === '1'
+  // Every forward step on one leads with the heel. Read it from the dancer's
+  // own action, since a pivot or a promenade step travels off the facing line.
+  const driving = step.weight && !closing && step.count === '1';
+  const heel = driving && /^[LR]F (diag )?fwd/.test(action);
+  // Footwork describes the leader, so resolve a toe reach from the travel.
+  const toe = driving && !heel && along < 0
     && (step.footwork === 'HT' || step.footwork === 'TH')
     && Math.abs(along) > Math.max(.35, .6 * len(travel));
   const reach = drive ? (step.dir === 'back' ? .05 : .025) : 0;
@@ -256,7 +259,7 @@ function placeFoot(feet: Feet, step: Step, from: Body, to: Body, closing: boolea
     : closing ? add(beside, scale(drift, Math.min(1, (CLOSE_DRIFT + HEEL_TURN_DRIFT * Math.max(0, Math.abs(step.turn) - 1)) / (len(drift) || 1)))) : under;
   const out: DancerStep = {
     foot: step.foot,
-    contact: rolling ? (along > 0 ? 'heel' : 'toe') : 'neutral',
+    contact: heel ? 'heel' : toe ? 'toe' : 'neutral',
     weight: step.weight,
     hold: step.manHolds,
     closing,
