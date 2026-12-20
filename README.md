@@ -27,6 +27,18 @@ Run `sh scripts/competition/film.sh scene` to build the editable eight-bar compe
 
 Playback has a synthesized oom-pah-pah accompaniment on the same beat clock; the **Music** box turns it off. Controls: Space plays or pauses; ← and → step one step at a time. The **Figure graph** button shows the graph and each figure's chart. Click a highlighted figure to add it.
 
+## Learning the waltz
+
+Press **Learn** for six lessons that start from your first change of weight. Choose Leader or Follower, then work through the three stages of each lesson:
+
+1. **Watch** shows both dancers at ¾ speed.
+2. **Step through** puts you behind your dancer, with a see-through partner. **Next step** plays one step at half speed and stops. The card gives the count and the step in plain words, and the gold print shows where that foot lands.
+3. **Dance it** plays the whole lesson at half speed, from behind your dancer or in first person. Drag to look around in first person, and press **Face forward** to undo it.
+
+The map shows where you are in the room and which way you face. The gold arrow on the floor points along the line of dance. Your role and finished lessons stay in this browser. **Exit** brings back your routine, beat, tempo, speed and camera.
+
+The lessons are in `src/data/lessons.ts` and use Newcomer figures only. Their text expands the step charts, so it shares the [review notes](#needs-review) below. Ask a qualified teacher to check it before you rely on it for teaching.
+
 ## Viewing the dancers
 
 Choose **Demonstration** for a wider view of the couple with smooth tracking. **Step labels** and **Footprints** can be hidden independently. On phones, open the gear menu to find these settings.

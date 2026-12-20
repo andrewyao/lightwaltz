@@ -14,6 +14,31 @@ export const PRACTICE_DRESS = { top: 0xab355a, legs: 0xb57b65, shoes: 0xc99062, 
 export const DINNER_SUIT = { ...PRACTICE_SHIRT, top: 0x222332, legs: 0x1b1b27, shoes: 0x161421, competition: true };
 export const BALL_GOWN = { ...PRACTICE_DRESS, top: 0xa51432, legs: 0x593019, shoes: 0xe4b982, competition: true };
 
+/**
+ * How a dancer is drawn. `ghost` is a faint see-through figure without a
+ * shadow. `eyes` suits a camera at the dancer's own eyes: the body is faint,
+ * the head is not drawn, and both still cast their shadow.
+ */
+export type Presence = 'solid' | 'ghost' | 'hidden' | 'eyes';
+type Look = 'solid' | 'ghost' | 'shadowOnly';
+
+/** A copy of a material for a look. The original is never changed: dancers share some materials. */
+function restyle(source: THREE.Material, look: Exclude<Look, 'solid'>): THREE.Material {
+  const copy = source.clone();
+  copy.depthWrite = false;
+  if (look === 'ghost') {
+    if (!source.transparent && copy instanceof THREE.MeshStandardMaterial) {
+      // One pale tone. With their own colours, the eyes show through the lids like a skull's.
+      copy.vertexColors = false;
+      copy.map = null;
+      copy.color.set(0xaab4d4);
+    }
+    copy.transparent = true;
+    copy.opacity *= 0.16;
+  } else copy.colorWrite = false;
+  return copy;
+}
+
 const up = new THREE.Vector3(0, 1, 0);
 
 export class Humanoid extends THREE.Group {
@@ -31,6 +56,11 @@ export class Humanoid extends THREE.Group {
   private readonly skirt?: Overskirt;
   private readonly man: boolean;
   private readonly shadows = new ContactShadows();
+  private presence: Presence = 'solid';
+  private posed = true;
+  /** How each restyled mesh looked before. */
+  private readonly solid = new Map<THREE.Mesh, { material: THREE.Material | THREE.Material[]; castShadow: boolean }>();
+  private readonly copies: Record<Exclude<Look, 'solid'>, Map<THREE.Material, THREE.Material>> = { ghost: new Map(), shadowOnly: new Map() };
 
   constructor(outfit: typeof PRACTICE_SHIRT & { competition?: boolean }) {
     super();
@@ -85,6 +115,48 @@ export class Humanoid extends THREE.Group {
     this.panels = new Panels(this.man);
     this.add(rig.model, this.shadows, this.panels);
     if (this.skirt) this.add(this.skirt);
+    this.applyLook();
+  }
+
+  /** Whether there is a pose to show. A hidden dancer stays hidden either way. */
+  setPosed(posed: boolean): void {
+    this.posed = posed;
+    this.visible = posed && this.presence !== 'hidden';
+  }
+
+  setPresence(presence: Presence): void {
+    this.presence = presence;
+    this.applyLook();
+  }
+
+  private applyLook(): void {
+    this.setPosed(this.posed);
+    const eyes = this.presence === 'eyes';
+    // ContactShadows sets its own opacity every frame, so it is shown or hidden whole.
+    this.shadows.visible = this.presence !== 'ghost';
+    const dress = (o: THREE.Object3D, look: Look): void => {
+      if (o === this.shadows) return;
+      if (o === this.head && eyes) look = 'shadowOnly';
+      if (o instanceof THREE.Mesh) this.restyleMesh(o, look, eyes);
+      for (const child of o.children) dress(child, look);
+    };
+    dress(this, eyes || this.presence === 'ghost' ? 'ghost' : 'solid');
+  }
+
+  private restyleMesh(mesh: THREE.Mesh, look: Look, keepShadow: boolean): void {
+    const before = this.solid.get(mesh);
+    if (before) Object.assign(mesh, before);
+    this.solid.delete(mesh);
+    if (look === 'solid') return;
+    const { material, castShadow } = mesh;
+    this.solid.set(mesh, { material, castShadow });
+    const copies = this.copies[look];
+    const copy = (m: THREE.Material) => {
+      if (!copies.has(m)) copies.set(m, restyle(m, look));
+      return copies.get(m)!;
+    };
+    mesh.material = Array.isArray(material) ? material.map(copy) : copy(material);
+    mesh.castShadow = castShadow && keepShadow;
   }
 
   updateCouple(follower: Humanoid, pose: { man: Skeleton; lady: Skeleton }, past: { man: Skeleton; lady: Skeleton }, beat = 0) {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Room } from '../model/routine';
+import type { Role } from '../model/types';
 import type { Timeline } from '../motion/choreography';
 import { toWorld } from '../motion/pose';
 import { ballroom } from './ballroom';
@@ -9,21 +10,26 @@ export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   footprints: THREE.Group;
+  /** A bright line-of-dance arrow for learners. Points along +x when unrotated. */
+  guide: THREE.Object3D;
   resize: () => void;
   lightAt: (centre: THREE.Vector3) => void;
 }
 
-/** Arrows along each wall pointing in the line of dance. */
-function lodArrows(room: Room): THREE.Group {
-  const group = new THREE.Group();
+function arrowGeometry(): THREE.ShapeGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(0.45, 0);
   shape.lineTo(-0.25, 0.22);
   shape.lineTo(-0.1, 0);
   shape.lineTo(-0.25, -0.22);
   shape.closePath();
-  const geo = new THREE.ShapeGeometry(shape);
-  geo.rotateX(-Math.PI / 2);
+  return new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
+}
+
+/** Arrows along each wall pointing in the line of dance. */
+function lodArrows(room: Room): THREE.Group {
+  const group = new THREE.Group();
+  const geo = arrowGeometry();
   const mat = new THREE.MeshBasicMaterial({ color: 0xf3d9a4, transparent: true, opacity: 0.24 });
   const inset = 0.45;
   const sides: { from: [number, number]; to: [number, number]; angle: number }[] = [
@@ -97,6 +103,11 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   const footprints = new THREE.Group();
   scene.add(footprints);
 
+  const guide = new THREE.Mesh(arrowGeometry(), new THREE.MeshBasicMaterial({ color: 0xffcf4a, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false, fog: false }));
+  guide.position.y = 0.012;
+  guide.visible = false;
+  scene.add(guide);
+
   const resize = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -110,7 +121,7 @@ export function createStage(container: HTMLElement, room: Room): Stage {
   new ResizeObserver(resize).observe(container);
   resize();
 
-  return { renderer, scene, camera, footprints, resize, lightAt };
+  return { renderer, scene, camera, footprints, guide, resize, lightAt };
 }
 
 const printGeo = (() => {
@@ -124,27 +135,49 @@ const printGeo = (() => {
 const MAN_PRINT = new THREE.MeshBasicMaterial({ color: 0x6fa8ff, transparent: true, opacity: 0.55, depthWrite: false });
 const LADY_PRINT = new THREE.MeshBasicMaterial({ color: 0xff7a8a, transparent: true, opacity: 0.55, depthWrite: false });
 
-/** Draws footprints and the man's path for steps in [fromEvent, toEvent). */
-export function drawFootprints(group: THREE.Group, timeline: Timeline, fromEvent: number, toEvent: number): void {
+const NEXT_PRINT = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false });
+// Shows through the body standing between the camera and the next step.
+const NEXT_THROUGH = Object.assign(NEXT_PRINT.clone(), { opacity: 0.4, depthTest: false });
+
+const DANCERS = [
+  { role: 'leader', who: 'man', print: MAN_PRINT },
+  { role: 'follower', who: 'lady', print: LADY_PRINT },
+] as const;
+
+/** Show one dancer's prints, with the print of event `next` highlighted. */
+export interface PrintFocus {
+  role: Role;
+  next?: number;
+}
+
+/** Draws footprints and the body's path for steps in [fromEvent, toEvent). Without a focus, the path is the man's. */
+export function drawFootprints(group: THREE.Group, timeline: Timeline, fromEvent: number, toEvent: number, focus?: PrintFocus): void {
   for (const child of [...group.children]) {
     group.remove(child);
     if (child instanceof THREE.Line) child.geometry.dispose();
   }
   const events = timeline.events.slice(fromEvent, toEvent);
+  const shown = DANCERS.filter((d) => !focus || d.role === focus.role);
   events.forEach((e, i) => {
-    for (const [step, mat] of [
-      [e.man, MAN_PRINT],
-      [e.lady, LADY_PRINT],
-    ] as const) {
-      const m = new THREE.Mesh(printGeo, mat);
-      m.position.copy(toWorld(step.footTo, 0.006 + i * 0.0001));
+    const next = focus?.next === fromEvent + i;
+    for (const { who, print } of shown) {
+      const step = e[who];
+      const m = new THREE.Mesh(printGeo, next ? NEXT_PRINT : print);
+      m.position.copy(toWorld(step.footTo, (next ? 0.009 : 0.006) + i * 0.0001));
       m.rotation.y = step.footHeading;
       group.add(m);
+      if (!next) continue;
+      m.scale.setScalar(1.35);
+      const through = m.clone();
+      through.material = NEXT_THROUGH;
+      through.renderOrder = 1;
+      group.add(through);
     }
   });
+  const { who, print } = shown[0]!;
   if (events.length) {
-    const pts = [toWorld(events[0]!.man.bodyFrom.pos, 0.01), ...events.map((e) => toWorld(e.man.bodyTo.pos, 0.01))];
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x6fa8ff, transparent: true, opacity: 0.6 }));
+    const pts = [toWorld(events[0]![who].bodyFrom.pos, 0.01), ...events.map((e) => toWorld(e[who].bodyTo.pos, 0.01))];
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: print.color, transparent: true, opacity: 0.6 }));
     group.add(line);
   }
 }

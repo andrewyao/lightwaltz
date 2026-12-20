@@ -1,13 +1,18 @@
 import * as THREE from 'three';
 import { getFigure } from './data/figures';
-import { appendFigure, candidates, type Candidate, DEFAULT_ROOM, defaultStart, generateRoutine, levelsUpTo, routineState, routineTimeline, type Routine } from './model/routine';
-import { alignmentName, type FigureId, type Level } from './model/types';
+import { cueAt } from './data/lessons';
+import { appendFigure, candidates, type Candidate, DEFAULT_ROOM, defaultStart, generateRoutine, levelsUpTo, routineState, routineTimeline, wallAt, type Routine } from './model/routine';
+import { lodHeading } from './model/alignment';
+import { alignmentName, type FigureId, type Level, type Role } from './model/types';
 import type { Timeline } from './motion/choreography';
-import { coupleFrame, poseCouple } from './motion/pose';
-import { CameraRig, type Subject } from './render/camera';
+import { local } from './motion/geometry';
+import { coupleFrame, dancerView, poseCouple, toWorld } from './motion/pose';
+import { CameraRig, type CameraMode, type SavedCamera, type Subject } from './render/camera';
 import { BALL_GOWN, DINNER_SUIT, Humanoid } from './render/humanoid';
 import { createStage, drawFootprints } from './render/scene';
+import { createCompass } from './ui/compass';
 import { createGraphView } from './ui/graphView';
+import { createLearn, type LearnerView } from './ui/learn';
 import { WaltzBand } from './audio/waltz';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -25,10 +30,12 @@ const state = {
   timeline: undefined as Timeline | undefined,
   beat: 0,
   playing: false,
+  /** Playback pauses exactly here: a single step in Learn. */
+  stopAt: undefined as number | undefined,
   tempo: 29,
   speed: 1,
   prints: true,
-  printsFor: -2,
+  printsFor: '',
   currentEntry: -1,
 };
 
@@ -41,7 +48,8 @@ function setRoutine(r: Routine, keepBeat = false): void {
   state.timeline = r.entries.length ? routineTimeline(r) : undefined;
   if (!keepBeat) state.beat = 0;
   state.beat = Math.min(state.beat, state.timeline?.beats ?? 0);
-  state.printsFor = -2;
+  state.stopAt = undefined;
+  state.printsFor = '';
   state.currentEntry = -1;
   stage.footprints.clear();
   renderRoutineList();
@@ -163,11 +171,11 @@ const labels = $<HTMLInputElement>('showSteps');
 labels.addEventListener('change', () => { $('hud').hidden = !labels.checked; });
 const cameraMode = $<HTMLSelectElement>('cameraMode');
 cameraMode.addEventListener('change', () => {
-  rig.reset(subject, cameraMode.value === 'demo');
+  rig.reset(subject, cameraMode.value as CameraMode);
   redraw = true;
 });
 
-let subject: Subject = { centre: new THREE.Vector3(), heading: 0 };
+let subject: Subject = { centre: new THREE.Vector3(), heading: 0, dancer: { head: new THREE.Vector3(), floor: new THREE.Vector3(), heading: 0 } };
 
 // ------------------------------------------------------------------ transport
 
@@ -177,15 +185,19 @@ const beatsPerSecond = () => ((state.tempo * 3) / 60) * state.speed;
 const playBtn = $<HTMLButtonElement>('play');
 function setPlaying(p: boolean): void {
   state.playing = p;
+  state.stopAt = undefined;
   band.reset();
   playBtn.textContent = p ? '❚❚' : '▶';
   playBtn.setAttribute('aria-label', p ? 'Pause' : 'Play');
 }
-playBtn.addEventListener('click', () => {
+/** Plays from here, or from the top once the routine has ended. */
+function play(stopAt?: number): void {
   band.wake();
   if (state.timeline && state.beat >= state.timeline.beats) state.beat = 0;
-  setPlaying(!state.playing);
-});
+  setPlaying(true);
+  state.stopAt = stopAt;
+}
+playBtn.addEventListener('click', () => (state.playing ? setPlaying(false) : play()));
 
 function jumpStep(delta: number): void {
   const tl = state.timeline;
@@ -202,16 +214,21 @@ $('stepFwd').addEventListener('click', () => jumpStep(1));
 const scrub = $<HTMLInputElement>('scrub');
 scrub.addEventListener('input', () => {
   state.beat = Number(scrub.value);
+  state.stopAt = undefined;
   band.reset();
 });
-$<HTMLInputElement>('tempo').addEventListener('change', (e) => {
-  state.tempo = Math.min(40, Math.max(10, Number((e.target as HTMLInputElement).value) || 29));
+const tempo = $<HTMLInputElement>('tempo');
+tempo.addEventListener('change', () => {
+  state.tempo = Math.min(40, Math.max(10, Number(tempo.value) || 29));
   band.reset();
 });
-$<HTMLSelectElement>('speed').addEventListener('change', (e) => {
-  state.speed = Number((e.target as HTMLSelectElement).value);
+const speed = $<HTMLSelectElement>('speed');
+function setSpeed(value: number): void {
+  state.speed = value;
+  speed.value = String(value);
   band.reset();
-});
+}
+speed.addEventListener('change', () => setSpeed(Number(speed.value)));
 $<HTMLInputElement>('music').addEventListener('change', (e) => {
   band.enabled = (e.target as HTMLInputElement).checked;
   band.reset();
@@ -219,11 +236,86 @@ $<HTMLInputElement>('music').addEventListener('change', (e) => {
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+  // Space presses a focused button in the lesson panel.
+  if (e.key === ' ' && e.target instanceof HTMLButtonElement && learnPanel.contains(e.target)) return;
   if (e.key === ' ') {
     e.preventDefault();
     playBtn.click();
   } else if (e.key === 'ArrowRight') jumpStep(1);
   else if (e.key === 'ArrowLeft') jumpStep(-1);
+});
+
+// ------------------------------------------------------------------ learn
+
+interface Session {
+  routine: Routine;
+  beat: number;
+  tempo: number;
+  speed: number;
+  camera: SavedCamera;
+}
+
+let session: Session | undefined;
+let learner: LearnerView | undefined;
+const learnPanel = $('learnPanel');
+const learnToggle = $('learnToggle');
+const compass = createCompass($('compass'), room);
+
+function setLearner(view: LearnerView | undefined): void {
+  learner = view;
+  const presence = (role: Role) => (!view ? 'solid' : view.role === role ? view.self : view.partner);
+  manBody.setPresence(presence('leader'));
+  ladyBody.setPresence(presence('follower'));
+  stage.guide.visible = !!view;
+  state.printsFor = '';
+  updateDancers(state.timeline);
+  redraw = true;
+}
+
+function setLearning(on: boolean): void {
+  $('stageWrap').classList.toggle('learning', on);
+  learnPanel.hidden = !on;
+  $('compass').hidden = !on;
+  setMenuOpen(false);
+}
+
+const learn = createLearn(learnPanel, {
+  load(routine, speedValue) {
+    setPlaying(false);
+    setRoutine(routine);
+    setSpeed(speedValue);
+  },
+  view(view) {
+    setLearner(view);
+    rig.reset(subject, view.camera);
+  },
+  play,
+  pause: () => setPlaying(false),
+  faceForward: () => rig.faceForward(),
+  exit() {
+    if (!session) return;
+    setPlaying(false);
+    state.tempo = session.tempo;
+    tempo.value = String(session.tempo);
+    setSpeed(session.speed);
+    state.beat = session.beat;
+    setRoutine(session.routine, true);
+    setLearner(undefined);
+    rig.restore(session.camera);
+    session = undefined;
+    setLearning(false);
+    learnToggle.focus();
+  },
+});
+
+learnToggle.addEventListener('click', () => {
+  if (session) return;
+  setPlaying(false);
+  session = { routine: state.routine, beat: state.beat, tempo: state.tempo, speed: state.speed, camera: rig.save() };
+  side.classList.remove('open');
+  graphPanel.hidden = true;
+  setLearning(true);
+  learn.open();
 });
 
 // ------------------------------------------------------------------ frame
@@ -276,13 +368,17 @@ function frame(now: number): void {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
   const tl = state.timeline;
+  const playing = state.playing;
 
-  if (tl && state.playing) {
+  if (tl && playing) {
     state.beat += dt * beatsPerSecond();
-    if (state.beat >= tl.beats) {
-      state.beat = tl.beats;
+    const end = state.stopAt ?? tl.beats;
+    if (state.beat >= end) {
+      const whole = state.stopAt === undefined;
+      state.beat = end;
       setPlaying(false);
-    } else band.update(state.beat, beatsPerSecond());
+      if (whole && session) learn.ended();
+    } else band.update(state.beat, beatsPerSecond(), end);
   }
   if (document.activeElement !== scrub) scrub.value = String(state.beat);
 
@@ -294,7 +390,8 @@ function frame(now: number): void {
     lastTimeline = tl;
     updateDancers(tl);
   }
-  rig.update(subject, state.playing ? dt : 0);
+  if (rig.update(subject, dt, playing)) redraw = true;
+  if (session && tl) learn.update(tl, state.beat, state.playing);
   if (changed || redraw) {
     stage.renderer.render(stage.scene, stage.camera);
     redraw = false;
@@ -307,14 +404,18 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+/** Where the floor arrow lies from the learner, in metres. From outside, it sits clear of both bodies. */
+const GUIDE = { fwd: 1.9, left: 1.1 };
+
 function updateDancers(tl: Timeline | undefined): void {
   const pose = tl ? poseCouple(tl, Math.min(state.beat, tl.beats - 1e-6)) : undefined;
-  for (const o of [manBody, ladyBody]) o.visible = !!pose;
+  for (const o of [manBody, ladyBody]) o.setPosed(!!pose);
 
   if (pose && tl) {
     const past = poseCouple(tl, Math.max(0, state.beat - 0.24)) ?? pose;
     manBody.updateCouple(ladyBody, pose, past, state.beat);
-    subject = coupleFrame(pose);
+    const dancer = dancerView(pose, learner?.role ?? 'leader');
+    subject = { ...coupleFrame(pose), dancer };
 
     if (pose.event.entryIndex !== state.currentEntry) {
       state.currentEntry = pose.event.entryIndex;
@@ -322,12 +423,21 @@ function updateDancers(tl: Timeline | undefined): void {
       for (let i = 0; i < items.length; i++) items[i]!.classList.toggle('current', i === state.currentEntry);
       items[state.currentEntry]?.scrollIntoView({ block: 'nearest' });
     }
-    if (state.printsFor !== state.currentEntry) {
-      state.printsFor = state.currentEntry;
+    const focus = learner && { role: learner.role, next: cueAt(tl, state.beat)?.index };
+    const printsFor = `${state.currentEntry} ${focus?.role} ${focus?.next}`;
+    if (state.printsFor !== printsFor) {
+      state.printsFor = printsFor;
       const from = tl.events.findIndex((e) => e.entryIndex === state.currentEntry);
       let to = from;
       while (to < tl.events.length && tl.events[to]!.entryIndex === state.currentEntry) to++;
-      drawFootprints(stage.footprints, tl, from, to);
+      drawFootprints(stage.footprints, tl, from, to, focus);
+    }
+    if (learner) {
+      const wall = wallAt(state.routine, pose.event.entryIndex);
+      const body = { pos: { x: dancer.floor.x, y: -dancer.floor.z }, heading: dancer.heading };
+      stage.guide.position.copy(toWorld(local(body, GUIDE.fwd, learner.camera === 'firstPerson' ? 0 : GUIDE.left), 0.012));
+      stage.guide.rotation.y = lodHeading(wall);
+      compass.update(learner.role, dancer, wall);
     }
   }
   stage.lightAt(subject.centre);
@@ -339,8 +449,8 @@ generate();
   const pose = tl ? poseCouple(tl, 0) : undefined;
   if (pose) Object.assign(subject, coupleFrame(pose));
 }
-rig.reset(subject);
+rig.reset(subject, 'orbit');
 requestAnimationFrame(frame);
 
 // Exposed for debugging and automated checks.
-Object.assign(window, { lightwaltz: { state, setPlaying, band } });
+Object.assign(window, { lightwaltz: { state, setPlaying, band, rig, dancers: [manBody, ladyBody] } });

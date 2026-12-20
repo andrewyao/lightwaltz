@@ -75,6 +75,15 @@ export interface RoutineState {
   alignment: Eighths;
 }
 
+/**
+ * The wall the couple dances along during an entry. The couple starts on wall
+ * 0. A corner figure starts at an alignment of the next wall, so it counts for
+ * that wall from its first step.
+ */
+export function wallAt(routine: Routine, entryIndex: number): number {
+  return routine.entries.slice(0, entryIndex + 1).filter((e) => e.corner).length % 4;
+}
+
 export function routineState(routine: Routine): RoutineState {
   let body = routine.start;
   let last: Figure | undefined;
@@ -84,8 +93,7 @@ export function routineState(routine: Routine): RoutineState {
     body = path[path.length - 1]!;
     last = figure;
   }
-  // The couple starts on wall 0 and moves to the next wall at each corner.
-  const wall = routine.entries.filter((e) => e.corner).length % 4;
+  const wall = wallAt(routine, routine.entries.length - 1);
   return {
     body,
     wall,

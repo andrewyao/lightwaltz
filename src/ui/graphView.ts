@@ -1,19 +1,12 @@
 import { FIGURES, getFigure } from '../data/figures';
 import { alignmentName, LEVELS, type Figure, type FigureId } from '../model/types';
+import { el } from './svg';
 
-const NS = 'http://www.w3.org/2000/svg';
 const NODE_W = 232;
 const NODE_H = 26;
 const ROW = 33;
 const COL = 262;
 const TOP = 30;
-
-function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>, parent?: Element): SVGElementTagNameMap[K] {
-  const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
-  parent?.appendChild(e);
-  return e;
-}
 
 const eighthsText = (n: number): string => {
   if (n === 0) return 'no turn';

@@ -46,12 +46,12 @@ export class WaltzBand {
     this.scheduled = -Infinity;
   }
 
-  /** Schedule the beats about to be reached. `beatsPerSecond` includes playback speed. */
-  update(beat: number, beatsPerSecond: number): void {
+  /** Schedule the beats about to be reached and before `until`. `beatsPerSecond` includes playback speed. */
+  update(beat: number, beatsPerSecond: number, until = Infinity): void {
     const ctx = this.context;
     if (!ctx || !this.enabled || ctx.state !== 'running') return;
     if (this.scheduled === -Infinity) this.scheduled = Math.ceil(beat - 1e-6) - 1;
-    while (this.scheduled + 1 <= beat + LOOKAHEAD) {
+    while (this.scheduled + 1 <= beat + LOOKAHEAD && this.scheduled + 1 < until) {
       const next = ++this.scheduled;
       const at = ctx.currentTime + Math.max(0, (next - beat) / beatsPerSecond);
       this.play(next, at, 1 / beatsPerSecond);

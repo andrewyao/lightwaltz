@@ -2,6 +2,7 @@
  * Poses both dancers at a beat of the timeline. Positions are in Three.js
  * world space: y is up, floor x is model x, floor z is minus model y.
  */
+import type { Role } from '../model/types';
 import { hold, type Palm } from './hold';
 import { WAIST_HEIGHT } from './torso';
 import { Vector3 } from 'three';
@@ -354,6 +355,7 @@ export interface CouplePose {
   lady: Skeleton;
   event: StepEvent;
   manBody: Body;
+  ladyBody: Body;
   /** Progress through the current step, 0..1. */
   u: number;
 }
@@ -470,6 +472,7 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
     lady: { ...l, ...arms.lady },
     event: ev,
     manBody: f.man.body,
+    ladyBody: f.lady.body,
     u,
   };
 }
@@ -478,5 +481,18 @@ export function poseCouple(timeline: Timeline, t: number): CouplePose | undefine
 export function coupleFrame(pose: CouplePose): { centre: Vector3; heading: number } {
   const centre = pose.man.pelvis.clone().lerp(pose.lady.pelvis, 0.5).setY(0);
   return { centre, heading: pose.manBody.heading };
+}
+
+export interface DancerView {
+  /** Eye level. */
+  head: Vector3;
+  floor: Vector3;
+  /** The body's facing. The head turns away from it in a ballroom hold. */
+  heading: number;
+}
+
+export function dancerView(pose: CouplePose, role: Role): DancerView {
+  const [skeleton, body] = role === 'leader' ? [pose.man, pose.manBody] : [pose.lady, pose.ladyBody];
+  return { head: skeleton.head.clone(), floor: toWorld(body.pos), heading: body.heading };
 }
 

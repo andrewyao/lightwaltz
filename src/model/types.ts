@@ -7,6 +7,8 @@
 export type Eighths = number;
 
 export type Foot = 'L' | 'R';
+/** Which partner a learner is dancing. The charts call them man and lady. */
+export type Role = 'leader' | 'follower';
 export type Level = 'newcomer' | 'bronze' | 'silver' | 'gold' | 'open';
 export type Position = 'closed' | 'promenade' | 'outside' | 'wing';
 
