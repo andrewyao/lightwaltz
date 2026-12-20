@@ -243,7 +243,7 @@ function placeFoot(feet: Feet, step: Step, action: string, from: Body, to: Body,
   const facing = dir(from.heading);
   const travel = sub(to.pos, from.pos);
   const along = travel.x * facing.x + travel.y * facing.y;
-  const drive = step.count === '1' && along > 1;
+  const drive = step.count === '1' && along > .8;
   // Every forward step on one leads with the heel. Read it from the dancer's
   // own action, since a pivot or a promenade step travels off the facing line.
   const driving = step.weight && !closing && step.count === '1';

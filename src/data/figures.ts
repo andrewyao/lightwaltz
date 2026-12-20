@@ -35,16 +35,17 @@ const DEFAULT_RISE: Record<Count, [number, number]> = {
 
 const NO_RISE: [number, number] = [0, 0];
 
-// Travel of the couple in metres. Drive across the floor on a full first
+// Travel of the couple in metres. Step as far as the legs swing without
+// kneeling into it: across the floor on a full first
 // count and swing nearly as far on two, with compact pivot/lock steps.
 function defaultLength(dir: Direction, count: Count, beats: number, turn: Eighths): number {
   if (dir === 'close') return 0;
   if (dir === 'crossBehind' || dir === 'crossFront') return 0.15;
   if (beats < 1) return count === '1' ? 0.65 : count === '2' ? 0.5 : 0.38;
-  if (count === '1') return dir === 'fwd' || dir === 'back' ? 1.28 : 1.08;
+  if (count === '1') return dir === 'fwd' || dir === 'back' ? 0.96 : 0.86;
   if (Math.abs(turn) >= 3) return 0.32;
   if (count === '3') return dir === 'back' ? 0.52 : 0.38;
-  return 1.1;
+  return 0.86;
 }
 
 function defaultFootwork(count: Count, dir: Direction): string {
@@ -155,7 +156,7 @@ const RAW: RawFigure[] = [
     steps: [
       ['1', 'LF side', 'RF side', 'side', 0, { length: 0.4, footwork: 'T', rise: NO_RISE, settles: true }],
       ['2', 'RF takes the weight in place', 'LF takes the weight in place', 'side', 0, { length: 0.4, footwork: 'T', rise: NO_RISE, settles: true }],
-      ['3', 'LF fwd', 'RF back', 'fwd', 0, { length: 0.85, footwork: 'HT', rise: NO_RISE }],
+      ['3', 'LF fwd', 'RF back', 'fwd', 0, { length: 0.77, footwork: 'HT', rise: NO_RISE }],
     ],
     follows: NATURAL_ENTRIES,
     note: 'Danced once, before the first bar. The weight goes onto the LF to the side, back over the RF where it stands, then forward with the LF following to receive it.',
@@ -435,9 +436,9 @@ const RAW: RawFigure[] = [
     start: { alignments: [BACK_LOD, BACK_DC] },
     steps: [
       ['1', 'LF back', 'RF fwd, outside partner', 'back', 0, { position: 'outside' }],
-      ['2', 'RF back', 'LF fwd', 'back', 0, { beats: 0.5, length: 0.85 }],
+      ['2', 'RF back', 'LF fwd', 'back', 0, { beats: 0.5, length: 0.77 }],
       ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0],
-      ['3', 'RF diag back', 'LF diag fwd', 'diagBack', 0, { position: 'closed', length: 0.9 }],
+      ['3', 'RF diag back', 'LF diag fwd', 'diagBack', 0, { position: 'closed', length: 0.79 }],
     ],
     follows: ['outsideChange', 'closedImpetus', 'hesitationChange', 'outsideSpin'],
     note: 'Review: drafted as the LF-starting back lock, to fit after Natural Turn 1–3 and Drag Hesitation.',
@@ -505,7 +506,7 @@ const RAW: RawFigure[] = [
       ['1', 'RF back', 'LF fwd', 'back', 0, { beats: 0.5, length: 0.75 }],
       ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0],
       ['2', 'RF back and slightly side, turning L', 'LF fwd, turning L', 'back', 1, S('R')],
-      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1, { length: 0.9 }],
+      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', 1, { length: 0.79 }],
     ],
     follows: [...NATURAL_ENTRIES, 'chasseRF'],
   },
@@ -588,7 +589,7 @@ const RAW: RawFigure[] = [
     start: { alignments: [DC, LOD] },
     steps: [
       ['1', 'RF back, turning L', 'LF fwd, turning L', 'back', 1],
-      ['2', 'LF side and fwd, relaxing L knee, RF pointing back (oversway)', 'RF side and fwd, LF sliding back to point', 'sideFwd', 0, { beats: 2, rise: NO_RISE, sway: 'R', length: 0.95 }],
+      ['2', 'LF side and fwd, relaxing L knee, RF pointing back (oversway)', 'RF side and fwd, LF sliding back to point', 'sideFwd', 0, { beats: 2, rise: NO_RISE, sway: 'R', length: 0.81 }],
     ],
     follows: ['sideLock'],
     note: 'Review: Roundalab charts the oversway as one step; from closed position the man steps back first. That back step is included here.',
@@ -600,9 +601,9 @@ const RAW: RawFigure[] = [
     start: { alignments: [DC, LOD] },
     steps: [
       ['1', 'RF fwd', 'LF back, turning L', 'fwd', 0],
-      ['2', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1, { beats: 0.5, length: 0.85, sway: 'L' }],
+      ['2', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1, { beats: 0.5, length: 0.77, sway: 'L' }],
       ['&', 'RF crosses behind LF', 'LF crosses in front of RF', 'crossBehind', 0, S('L')],
-      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1, { length: 0.9 }],
+      ['3', 'LF side and slightly fwd', 'RF side and slightly back', 'sideFwd', -1, { length: 0.79 }],
     ],
     follows: ['rightLunge'],
     note: 'Review: the Roundalab Slow Side Lock ends on the crossing step. This draft adds a chassé ending so the RF is free for the Right Lunge.',
@@ -614,9 +615,9 @@ const RAW: RawFigure[] = [
     start: { alignments: [BACK_DC, BACK_LOD] },
     steps: [
       ['1', 'LF back, partner outside', 'RF fwd, outside partner', 'back', 0, { position: 'outside' }],
-      ['2', 'RF side, turning R', 'LF side, turning R', 'side', -2, { beats: 0.5, length: 0.85, position: 'closed', sway: 'R' }],
+      ['2', 'RF side, turning R', 'LF side, turning R', 'side', -2, { beats: 0.5, length: 0.77, position: 'closed', sway: 'R' }],
       ['&', 'LF crosses in front of RF', 'RF crosses behind LF', 'crossFront', 0, S('R')],
-      ['3', 'RF side and slightly fwd', 'LF side and slightly back', 'sideFwd', -2, { length: 0.9 }],
+      ['3', 'RF side and slightly fwd', 'LF side and slightly back', 'sideFwd', -2, { length: 0.79 }],
     ],
     follows: ['bounceFallaway'],
     note: 'Review: drafted for the side lock that follows the Running Spin Turn, which leaves the LF free.',
@@ -627,7 +628,7 @@ const RAW: RawFigure[] = [
     level: 'open',
     start: { alignments: [DW, LOD] },
     steps: [
-      ['1', 'RF side and slightly fwd, flexing into the lunge', 'LF side and slightly back, flexing into the lunge', 'sideFwd', 0, { beats: 2, rise: NO_RISE, sway: 'L', length: 1.0 }],
+      ['1', 'RF side and slightly fwd, flexing into the lunge', 'LF side and slightly back, flexing into the lunge', 'sideFwd', 0, { beats: 2, rise: NO_RISE, sway: 'L', length: 0.83 }],
       ['3', 'LF side, recovering', 'RF side, recovering', 'side', 0, { rise: NO_RISE, length: 0.8 }],
     ],
     follows: ['checkedNaturalSlip'],
@@ -711,7 +712,7 @@ const RAW: RawFigure[] = [
     start: { alignments: [DW, LOD] },
     steps: [
       ['&', 'Hold', 'LF closes to RF', 'close', 0, { beats: 0.5, manHolds: true, rise: NO_RISE }],
-      ['1', 'RF side and slightly fwd, lunging, looking R', 'RF back under body, lunging, looking L', 'sideFwd', 0, { beats: 2, rise: NO_RISE, sway: 'R', length: 1.1 }],
+      ['1', 'RF side and slightly fwd, lunging, looking R', 'RF back under body, lunging, looking L', 'sideFwd', 0, { beats: 2, rise: NO_RISE, sway: 'R', length: 0.88 }],
       ['&', 'Hold the lunge', 'LF closes to RF', 'close', 0, { beats: 0.5, manHolds: true, rise: NO_RISE }],
     ],
     follows: ['developeKick'],
@@ -723,7 +724,7 @@ const RAW: RawFigure[] = [
     level: 'open',
     start: { alignments: [DW, LOD] },
     steps: [
-      ['1', 'LF fwd outside partner, checking', 'RF back, LF develops and kicks', 'fwd', 0, { beats: 3, position: 'outside', rise: NO_RISE, length: 0.85 }],
+      ['1', 'LF fwd outside partner, checking', 'RF back, LF develops and kicks', 'fwd', 0, { beats: 3, position: 'outside', rise: NO_RISE, length: 0.77 }],
     ],
     follows: ['closedWeave'],
     note: 'Roundalab Developé: the man holds a checked step while the lady draws the free foot up her leg and extends it.',

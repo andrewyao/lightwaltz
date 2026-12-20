@@ -131,6 +131,20 @@ function contactPitch(step: DancerStep) {
   return step.contact === 'heel' ? -.12 : step.contact === 'toe' ? .09 : 0;
 }
 
+/** Shares of a swing in which the foot gathers speed, and slows to the floor. */
+const GATHER = .35, SETTLE = .25;
+
+/**
+ * Progress of a swinging foot. It sets off with the body and travels steadily
+ * beneath it all the way, rather than darting ahead to wait for the weight.
+ */
+function glide(u: number): number {
+  const pace = 1 / (1 - (GATHER + SETTLE) / 2);
+  if (u < GATHER) return pace * u ** 2 / (2 * GATHER);
+  if (u > 1 - SETTLE) return 1 - pace * (1 - u) ** 2 / (2 * SETTLE);
+  return pace * (u - GATHER / 2);
+}
+
 function feetAt(
   step: DancerStep, phase: number, body: Body, fromTouch: boolean,
   landing: DancerStep | undefined, load: number,
@@ -140,8 +154,7 @@ function feetAt(
   // then catch up to the same footprint without delaying the beat.
   const release = landing && landing.foot !== step.foot ? 1 - load : 0;
   const u = step.hold ? 0 : phase * (1 - release ** 2);
-  // Leave the floor softly, after the body.
-  const v = smoothstep(u * (.85 + .15 * u));
+  const v = glide(u);
   const touch = lerp(fromTouch ? 1 : 0, step.weight ? 0 : 1, v);
   const swing = Math.sin(Math.PI * u);
   // Fold the trailing knee before the foot passes the body. As that
@@ -264,7 +277,7 @@ function swayAt(points: SwingPoint[], t: number) {
 }
 
 function driveShape(e: StepEvent) {
-  const stride = e.step.length * (held(e) ? 1.2 : 1);
+  const stride = e.step.length * (held(e) ? 1.7 : 1);
   // Neither shoulder swings ahead on a step to the side, or through in promenade.
   const contra = e.step.dir === 'side' || e.positionFrom === 'promenade' ? 0 : (e.step.foot === 'L' ? 1 : -1) * (e.step.dir === 'back' ? -1 : 1);
   return { stride, contra };
@@ -330,7 +343,7 @@ export function frames(tl: Timeline, i: number, u: number): { man: DancerFrame; 
   const prev = swingStep === ev ? previous : ev;
   // The trailing foot stays where it is until a held step is nearly over.
   // From rest, it waits for the body to move off first.
-  const rested = swingStep.step.settles && !prev ? swingStep.t0 + .1 : prev?.step.settles && !swingStep.step.settles ? prev.t1 + .1 : 0;
+  const rested = swingStep.step.settles && !prev ? swingStep.t0 + .15 : prev?.step.settles && !swingStep.step.settles ? prev.t1 + .25 : 0;
   const takeoff = Math.max(rested, prev ? Math.max(transferBeat(prev), held(prev) ? prev.t1 - 0.4 : 0) : swingStep.t0);
   const landing = transferBeat(swingStep);
   const phase = clamp((t - takeoff) / (landing - takeoff), 0, 1);

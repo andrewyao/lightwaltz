@@ -7,7 +7,7 @@ import { WAIST_HEIGHT } from './torso';
 import { Vector3 } from 'three';
 import { eventAt, type StepEvent, type Timeline } from './choreography';
 import type { Foot } from '../model/types';
-import { add, clamp, dir, dist, EIGHTH, lerp, lerp2, scale, smoothstep, sub, wrapAngle, type Body, type Vec2 } from './geometry';
+import { add, clamp, dir, dist, EIGHTH, len, lerp, lerp2, scale, smoothstep, sub, wrapAngle, type Body, type Vec2 } from './geometry';
 import { frames, transferBeat, type DancerFrame, type FootState } from './swing';
 
 export const JOINTS = [
@@ -242,6 +242,8 @@ function footTargets(hip: Vector3, foot: FootState, p: Proportions, rise: number
 // The stride comes from the knees. Lower the hips until both legs,
 // at a fixed share of their length, span the drive with the hips centred.
 const REACH = 0.975;
+/** Share of that lowering the dancers take, to stay tall over long legs instead of sitting into the step. */
+const DEPTH = .65;
 export function lowering(stride: number, leg: number): number {
   const half = Math.min(stride / (2 * leg), REACH * 0.9);
   return Math.max(0.08, 0.946 - Math.sqrt(REACH ** 2 - half ** 2));
@@ -268,7 +270,7 @@ interface Stance {
 function stance(f: DancerFrame, p: Proportions, travel: Vector3, hips: number): Stance {
   const hipLeft = leftOf(hips);
   const leg = p.thigh + p.shin;
-  const extension = 0.946 + 0.06 * f.rise - lowering(f.stride, leg) * f.compression;
+  const extension = 0.946 + 0.06 * f.rise - DEPTH * lowering(f.stride, leg) * f.compression;
   const pelvis = toWorld(f.body.pos, p.ankle + leg * extension + 0.076 * f.rise).add(travel);
   const lHip = pelvis.clone().addScaledVector(hipLeft, p.hipHalf);
   const rHip = pelvis.clone().addScaledVector(hipLeft, -p.hipHalf);
@@ -637,7 +639,7 @@ function separate(shoes: readonly Shoe[], hips: number, passing = false) {
   for (const [i, a] of shoes.entries()) {
     for (const b of shoes.slice(i + 1)) {
       if (!a.free && !b.free) continue;
-      if (a.who === b.who && (a.leaves || b.leaves)) continue;
+      if (a.leaves || b.leaves) continue;
       const side = Math.sign(LANE[a.who][a.foot] - LANE[b.who][b.foot]);
       const partners = a.who !== b.who;
       const closing = partners && (a.pair || b.pair);
@@ -859,9 +861,17 @@ function ground(timeline: Timeline, f: Frames): { facing: Facing; lead: Vec2 } {
           ball: add(lane.ball, lerp2(lift.ball, land.ball, u)),
           heading: lane.heading + lerp(lift.heading, land.heading, u),
         };
-        // The lanes travel with the bodies. Leave one print and settle on
-        // the next at rest.
-        shoe = between(between(shoe, swung, smoothstep(u / EASE)), prints[who].steps[f.swinging]!, smoothstep((u - 1 + EASE) / EASE));
+        // Keep the swing's own pace from print to print, and curve aside
+        // with the lane, which travels with the bodies.
+        const to = prints[who].steps[f.swinging]!;
+        const line = between(shoe, to, u), way = sub(to.ball, shoe.ball), far = len(way);
+        const off = sub(swung.ball, line.ball);
+        const along = far > .01 ? (off.x * way.x + off.y * way.y) / far ** 2 : 0;
+        const curve = smoothstep(u / EASE) * smoothstep((1 - u) / EASE);
+        shoe = {
+          ball: add(line.ball, scale(sub(off, scale(way, along)), curve)),
+          heading: line.heading + curve * wrapAngle(swung.heading - line.heading),
+        };
       }
       lead = add(lead, scale(sub(shoe.ball, print(who, foot).ball), state.support / 2));
       state.heading = shoe.heading;
@@ -1114,6 +1124,9 @@ function detours(timeline: Timeline, f: Frames) {
       : add(scale(p, .5), scale(add(path[k - 1]!, path[k + 1]!), .25)));
     out = { man: smooth(parted.man), lady: smooth(parted.lady) };
   }
+  // Come back to the line of the step over its second half, so the foot
+  // doesn't hook in as it lands.
+  for (const who of ROLES) out[who] = out[who].map((p, k) => scale(p, smoothstep((KNOTS - k) / 6)));
   cache.set(f.swinging, out);
   return out;
 }
