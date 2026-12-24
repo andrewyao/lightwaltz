@@ -1,6 +1,6 @@
-import { WAIST_HEIGHT, bodice, section, torsoFrame, type Ring } from '../motion/torso';
+import { WAIST_HEIGHT, bodice, clavicleFrame, section, shoulderPoint, shoulderShare, torsoFrame, type Ring } from '../motion/torso';
 import * as THREE from 'three';
-import { HEEL_CAP, HEEL_OFFSET, LADY, MAN, TOE_HEIGHT, type Skeleton } from '../motion/pose';
+import { FOREFOOT, HEEL_CAP, HEEL_OFFSET, LADY, MAN, TOE_HEIGHT, type Skeleton } from '../motion/pose';
 
 export const fabric = (color: number, roughness = 0.6) => new THREE.MeshStandardMaterial({ color, roughness });
 // A small repeating twill softens highlights on tailored fabric at close range.
@@ -143,14 +143,21 @@ export class Bodice extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]> {
   fit(s: Skeleton) {
     this.position.copy(s.pelvis);
     const frame = torsoFrame(s, this.height);
-    const point = new THREE.Vector3();
+    const point = new THREE.Vector3(), cap = new THREE.Vector3();
+    const left = clavicleFrame(new THREE.Matrix4(), s, 'l'), right = clavicleFrame(new THREE.Matrix4(), s, 'r');
     const vertices = this.geometry.getAttribute('position');
     for (let i = 0; i < vertices.count; i++) {
+      const x = this.rest.getX(i), z = this.rest.getZ(i);
       const y = this.rest.getY(i);
       if (i === 0 || y !== this.rest.getY(i - 1)) {
         frame.at(y);
       }
-      frame.point(point, this.rest.getX(i), this.rest.getZ(i));
+      frame.point(point, x, z);
+      const share = shoulderShare(x, y, this.height);
+      if (share) {
+        shoulderPoint(cap, x, y, z, this.height).applyMatrix4(x > 0 ? left : right).sub(s.pelvis);
+        point.lerp(cap, share);
+      }
       vertices.setXYZ(i, point.x, point.y, point.z);
     }
     vertices.needsUpdate = true;
@@ -420,13 +427,21 @@ export class Overskirt extends THREE.Mesh<THREE.BufferGeometry, THREE.Material[]
   }
 }
 
+/** Share of a shoe vertex, `z` ahead of the ankle, that follows the forefoot. */
+const toeShare = (z: number, foot: number) => THREE.MathUtils.smoothstep(z, foot - FOREFOOT - .03, foot - FOREFOOT);
+
 export class Shoe extends THREE.Group {
   private readonly flat: number;
+  /** Vertices that follow the forefoot, unbent and measured from the ball. */
+  private readonly front: { shape: THREE.BufferGeometry; i: number; share: number; y: number; z: number; ny: number; nz: number }[] = [];
+  private readonly ball: THREE.Vector3;
+  private flex = 0;
 
   constructor(man: boolean, material: THREE.Material) {
     super();
     const { foot, ankle, heelRadius } = man ? MAN : LADY;
-    this.flat = Math.atan2(ankle - TOE_HEIGHT, foot);
+    const ball = this.ball = new THREE.Vector3(0, TOE_HEIGHT - ankle, foot - FOREFOOT);
+    this.flat = Math.atan2(ankle - TOE_HEIGHT, foot - FOREFOOT);
     const sole = fabric(man ? 0x090b14 : 0x95613d);
     // Sections along the last from heel to toe. The sole follows the
     // instep and curves up at the toe for the roll onto the ball.
@@ -435,7 +450,7 @@ export class Shoe extends THREE.Group {
       [-.048,.004,.004,.012],[-.043,.021,.012,.029],[-.029,.034,.018,.041],
       [.005,.039,.02,.043],[.036,.042,.019,.042],[.061,.041,.007,man ? .045 : .055],
       [.086,.042,man ? -.004 : -.021,man ? .055 : .078],[foot-.076,.046,.056-ankle,ankle-.003],
-      [foot-.043,.047,.05-ankle,ankle],[foot-.012,.04,.046-ankle,ankle],
+      [foot-.054,.0468,.052-ankle,ankle-.001],[foot-.043,.047,.05-ankle,ankle],[foot-.032,.045,.049-ankle,ankle],[foot-.023,.0425,.048-ankle,ankle],[foot-.012,.04,.046-ankle,ankle],
       [foot+.01,.03,.042-ankle,ankle-.003],[foot+.021,.016,.036-ankle,ankle-.01],
       [foot+.024,.001,.025-ankle,ankle-.021],
     ] as const;
@@ -444,7 +459,14 @@ export class Shoe extends THREE.Group {
         const upper = bottom ? .008 - base : top;
         return [z, w * width, (base + upper) / 2, (base - upper) / 2];
       });
-      this.add(new THREE.Mesh(loft(sections).rotateX(Math.PI / 2), bottom ? sole : material));
+      const mesh = new THREE.Mesh(loft(sections).rotateX(Math.PI / 2), bottom ? sole : material);
+      const shape = mesh.geometry, position = shape.getAttribute('position'), normal = shape.getAttribute('normal');
+      for (let i = 0; i < position.count; i++) {
+        const y = position.getY(i) - ball.y, z = position.getZ(i) - ball.z;
+        const share = toeShare(position.getZ(i), foot);
+        if (share) this.front.push({ shape, i, share, y, z, ny: normal.getY(i), nz: normal.getZ(i) });
+      }
+      this.add(mesh);
     }
     if (!man) {
       const strap = new THREE.Mesh(new THREE.TorusGeometry(.029, .004, 8, 40), material);
@@ -459,9 +481,30 @@ export class Shoe extends THREE.Group {
     this.add(heel);
   }
 
-  fit(ankle: THREE.Vector3, toe: THREE.Vector3) {
-    const d = toe.clone().sub(ankle);
+  fit(ankle: THREE.Vector3, ball: THREE.Vector3, toe: THREE.Vector3) {
+    const d = ball.clone().sub(ankle);
     this.position.copy(ankle);
-    this.rotation.set(Math.atan2(-d.y, Math.hypot(d.x, d.z)) - this.flat, Math.atan2(d.x, d.z), 0, 'YXZ');
+    const pitch = Math.atan2(-d.y, Math.hypot(d.x, d.z)) - this.flat;
+    this.rotation.set(pitch, Math.atan2(d.x, d.z), 0, 'YXZ');
+    const front = toe.clone().sub(ball);
+    this.bend(Math.atan2(-front.y, Math.hypot(front.x, front.z)) - pitch);
+  }
+
+  /** Turns the forefoot about the ball, blending across the crease. */
+  private bend(flex: number) {
+    if (Math.abs(flex - this.flex) < 1e-5) return;
+    this.flex = flex;
+    const { y: ballY, z: ballZ } = this.ball;
+    const cos = Math.cos(flex), sin = Math.sin(flex);
+    const { lerp } = THREE.MathUtils;
+    for (const { shape, i, share, y, z, ny, nz } of this.front) {
+      const position = shape.getAttribute('position'), normal = shape.getAttribute('normal');
+      position.setY(i, ballY + lerp(y, y * cos - z * sin, share));
+      position.setZ(i, ballZ + lerp(z, y * sin + z * cos, share));
+      const c = Math.cos(flex * share), n = Math.sin(flex * share);
+      normal.setY(i, ny * c - nz * n);
+      normal.setZ(i, ny * n + nz * c);
+      position.needsUpdate = normal.needsUpdate = true;
+    }
   }
 }

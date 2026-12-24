@@ -1,5 +1,6 @@
-"""An original eight-bar slow waltz in D minor. No soundfont or media required."""
-import wave
+"""An original slow waltz in D minor, its eight bars repeated to the length of the
+routine. No soundfont or media required."""
+import json, os, wave
 from math import pi
 from pathlib import Path
 
@@ -7,7 +8,10 @@ import numpy as np
 
 RATE = 48000
 BEAT = 60 / 90
-SIZE = int(24 * BEAT * RATE)
+out = Path(os.environ.get('WALTZ_OUT', 'renders/competition'))
+motion = json.loads((out/'motion.json').read_text())
+BEATS = len(motion['frames'])//motion['framesPerBeat']
+SIZE = int(BEATS * BEAT * RATE)
 mix = np.zeros((SIZE, 2))
 rng = np.random.default_rng(37)
 
@@ -23,8 +27,14 @@ bars = [
     (38, [53,57,62], [50,57,65], [(74,3)]),
 ]
 
+# Repeat the tune, and always finish on its closing cadence.
+count = -(-BEATS//3)
+order = [i%8 for i in range(count)]
+order[-2:] = [6,7][-count:]
+
 def note(pitch, at, length, power, pan, bowed=False):
     i = int(round(at*BEAT*RATE))
+    if i >= SIZE: return
     length *= BEAT
     stop = min(SIZE, i + int((length+(.51 if bowed else .8))*RATE))
     t = np.arange(stop-i)/RATE
@@ -54,13 +64,14 @@ def note(pitch, at, length, power, pan, bowed=False):
         env = (1-np.exp(-t/.0035))*np.exp(-np.maximum(0,t-length)/.102)
         mix[i:stop] += (s*power*env)[:,None]*np.sqrt([1-pan,1+pan])
 
-for bar,(bass,chord,strings,melody) in enumerate(bars):
+for bar,part in enumerate(order):
+    bass,chord,strings,melody = bars[part]
     beat = 3*bar
-    weight = [.76,.68,.91,1,.86,.98,1.04,.84][bar]
+    weight = [.76,.68,.91,1,.86,.98,1.04,.84][part]
     note(bass,beat,2.5,.28*weight,-.13)
     note(bass+12,beat+.014,1.85,.12*weight,-.22)
     for j,p in enumerate(chord):
-        if bar==7:
+        if part==7:
             note(p,beat+j*.034,2.6,.12,-.18)
         else:
             note(p,beat+.975+j*.011,.66,.123*weight,-.23)
@@ -86,8 +97,6 @@ for ch in range(2):
 mix[-RATE:] *= np.cos(np.linspace(0,pi/2,RATE))[:,None]**2
 mix = np.tanh(mix*1.14)
 pcm = (mix*(.55*32767/np.max(abs(mix)))).astype('<i2')
-out = Path('renders/competition')
-out.mkdir(exist_ok=True,parents=True)
 with wave.open(str(out/'waltz.wav'),'wb') as wav:
     wav.setparams((2,2,RATE,0,'NONE','none'))
     wav.writeframes(pcm.tobytes())

@@ -32,9 +32,9 @@ export function leaderView(timeline: Timeline, pose: CouplePose, beat: number, a
   const rest = { x: eye.x + ahead.x * REST, y: eye.y + ahead.y * REST };
   const landings = leaderLandings(timeline);
   const k = landings.findIndex(l => l.beat > beat);
-  const next = landings[k]?.ball ?? rest;
+  const next = landings[k]?.toe ?? rest;
   const previous = k < 0 ? landings.at(-1) : landings[k - 1];
-  const aim = previous ? lerp2(previous.ball, next, smoothstep((beat - previous.beat) / GLANCE)) : next;
+  const aim = previous ? lerp2(previous.toe, next, smoothstep((beat - previous.beat) / GLANCE)) : next;
   const away = sub(aim, eye);
   const forward = clamp(.3 + .45 * (away.x * ahead.x + away.y * ahead.y), -.35, .85);
   const left = clamp(.4 * (away.y * ahead.x - away.x * ahead.y), -.4, .4);
@@ -45,7 +45,7 @@ export function leaderView(timeline: Timeline, pose: CouplePose, beat: number, a
   return { position, target, up: toWorld(ahead), fov: eyeFov(aspect) };
 }
 
-/** Length of the marker, and how far its centre lies behind the ball of the foot. */
+/** Length of the marker, and how far its centre lies behind the toe joint. */
 const LENGTH = .34;
 const WIDTH = .17;
 const BEHIND = .084;
@@ -111,7 +111,7 @@ export class NextSteps extends THREE.Group {
       const landing = first < 0 ? undefined : landings[first + i];
       mark.visible = !!landing;
       if (!landing) return;
-      const { foot, count, ball, heading } = landing;
+      const { foot, count, toe, heading } = landing;
       const key = foot + count;
       let map = this.textures.get(key);
       if (!map) this.textures.set(key, map = soleTexture(foot, count));
@@ -120,7 +120,7 @@ export class NextSteps extends THREE.Group {
         mark.material.needsUpdate = true;
       }
       const ahead = dir(heading);
-      mark.position.copy(toWorld({ x: ball.x - ahead.x * BEHIND, y: ball.y - ahead.y * BEHIND }, .008 - i * .0005));
+      mark.position.copy(toWorld({ x: toe.x - ahead.x * BEHIND, y: toe.y - ahead.y * BEHIND }, .008 - i * .0005));
       mark.rotation.y = heading;
     });
   }

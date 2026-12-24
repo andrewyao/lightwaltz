@@ -163,7 +163,7 @@ export class Humanoid extends THREE.Group {
     const left = s.lHip.clone().sub(s.rHip);
     orient(this.hips, left, up);
     this.collar.position.copy(s.chest);
-    const across = s.lShoulder.clone().sub(s.rShoulder);
+    const across = s.lClavicle.clone().sub(s.rClavicle);
     orient(this.collar, across, s.neck.clone().sub(s.chest));
     this.head.position.copy(s.head);
     const face = s.headFront.clone().sub(s.head);
@@ -175,7 +175,7 @@ export class Humanoid extends THREE.Group {
     for (const [i, side] of (['l', 'r'] as const).entries()) {
       fitArm(this.arms[i]!, this.hands[i]!, s, side);
       this.legs[i]!.fit(s[`${side}Hip`], s[`${side}Knee`], s[`${side}Ankle`]);
-      this.shoes[i]!.fit(s[`${side}Ankle`], s[`${side}Toe`]);
+      this.shoes[i]!.fit(s[`${side}Ankle`], s[`${side}Ball`], s[`${side}Toe`]);
     }
   }
 }

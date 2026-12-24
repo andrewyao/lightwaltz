@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest';
-import { Group, type Matrix4, Mesh, Raycaster, SkinnedMesh, Vector3 } from 'three';
+import { Group, type Matrix4, Mesh, MeshBasicMaterial, Raycaster, SkinnedMesh, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { appendFigure, generateRoutine, levelsUpTo, routineTimeline, type Routine } from '../model/routine';
-import { LADY, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from '../motion/pose';
+import { FOREFOOT, LADY, MAN, poseCouple, TOE_HEIGHT, type Skeleton } from '../motion/pose';
 import { CompetitionRig } from './competition';
 import { Panels } from './panels';
-import { Overskirt } from './tailoring';
+import { Bodice, Overskirt } from './tailoring';
 import leader from './assets/leader.glb?url&inline';
 import follower from './assets/follower.glb?url&inline';
 
@@ -30,13 +30,14 @@ function bindPose(frames: Map<string, Matrix4>, { ankle, foot }: typeof MAN) {
   const at = (bone: string, x = 0, y = 0, z = 0) => new Vector3(x, y, z).applyMatrix4(frames.get(bone)!);
   const axis = (bone: string, x: number, y: number, z: number) => new Vector3(x, y, z).transformDirection(frames.get(bone)!);
   const side = (s: 'l' | 'r') => ({
+    [`${s}Clavicle`]: at(`${s}Clavicle`),
     [`${s}Shoulder`]: at(`${s}Shoulder`), [`${s}Elbow`]: at(`${s}Elbow`), [`${s}Wrist`]: at(`${s}Hand`),
     [`${s}Hip`]: at(`${s}Hip`), [`${s}Knee`]: at(`${s}Knee`), [`${s}Ankle`]: at(`${s}Shoe`),
-    [`${s}Toe`]: at(`${s}Shoe`, 0, TOE_HEIGHT - ankle, foot),
+    [`${s}Ball`]: at(`${s}Shoe`, 0, TOE_HEIGHT - ankle, foot - FOREFOOT), [`${s}Toe`]: at(`${s}Toe`, 0, 0, FOREFOOT),
     [`${s}Palm`]: { normal: axis(`${s}Hand`, 1, 0, 0), fingers: axis(`${s}Hand`, 0, 1, 0) },
   });
   return {
-    pelvis: at('Hips'), waist: at('Spine'), chest: at('Neck'), neck: at('Neck', 0, 1), head: at('Head'), headFront: at('Head', 0, 0, 1),
+    pelvis: at('Hips'), waist: at('Spine2'), chest: at('Neck'), neck: at('Neck', 0, 1), head: at('Head'), headFront: at('Head', 0, 0, 1),
     ...side('l'), ...side('r'),
   } as unknown as Skeleton;
 }
@@ -73,6 +74,7 @@ test('hands and shoes follow contact targets in the film and generated routines'
   hers.model.traverse(node => {
     if (node instanceof SkinnedMesh && /^(Skin|Carmine satin)/.test(node.material.name)) skins.push(node);
   });
+  let gap = 0;
   for (const tl of [film, open]) {
     for (let beat = 0; beat < tl.beats; beat += 1.25) {
       const { man, lady } = poseCouple(tl, beat)!;
@@ -84,7 +86,9 @@ test('hands and shoes follow contact targets in the film and generated routines'
           const shoe = rig.model.getObjectByName(side + 'Shoe')!.matrixWorld;
           expect(new Vector3().applyMatrix4(hand).distanceTo(s[`${side}Wrist`])).toBeLessThan(1e-6);
           expect(new Vector3(0, 1, 0).transformDirection(hand).distanceTo(s[`${side}Palm`].fingers)).toBeLessThan(1e-6);
-          const toe = new Vector3(0, TOE_HEIGHT - size.ankle, size.foot).applyMatrix4(shoe);
+          const ball = new Vector3(0, TOE_HEIGHT - size.ankle, size.foot - FOREFOOT).applyMatrix4(shoe);
+          expect(ball.distanceTo(s[`${side}Ball`])).toBeLessThan(1e-6);
+          const toe = new Vector3(0, 0, FOREFOOT).applyMatrix4(rig.model.getObjectByName(side + 'Toe')!.matrixWorld);
           expect(toe.distanceTo(s[`${side}Toe`])).toBeLessThan(1e-6);
         }
       }
@@ -94,9 +98,38 @@ test('hands and shoes follow contact targets in the film and generated routines'
       const hit = ray.intersectObjects(skins)[0];
       // His palm centre sits 23 mm outside the supporting contact.
       expect(hit, `shoulder blade at beat ${beat}`).toBeDefined();
-      expect(Math.abs(hit!.distance - .023)).toBeLessThan(.01);
+      gap = Math.max(gap, Math.abs(hit!.distance - .023));
     }
   }
+  expect(gap).toBeLessThan(.009);
+});
+
+test('the skinned bodice follows the solver’s curved spine through sway and stretch', async () => {
+  const [, hers] = await pair();
+  const material = new MeshBasicMaterial();
+  const curve = new Bodice(false, material, material);
+  const rest = curve.geometry.getAttribute('position').clone();
+  const skins: SkinnedMesh[] = [];
+  hers.model.traverse(node => {
+    if (node instanceof SkinnedMesh && /^(Skin|Carmine satin|Garnet velvet)/.test(node.material.name)) skins.push(node);
+  });
+  let worst = 0;
+  for (const beat of [2.4, 5.3, 9.25, 14.5, 20]) {
+    const { lady } = poseCouple(film, beat)!;
+    hers.fit(lady);
+    hers.model.updateMatrixWorld();
+    curve.fit(lady);
+    const skinned = skins.flatMap(mesh => Array.from({ length: mesh.geometry.getAttribute('position').count }, (_, i) =>
+      mesh.localToWorld(mesh.getVertexPosition(i, new Vector3()))));
+    const surface = curve.geometry.getAttribute('position');
+    for (let i = 0; i < surface.count; i++) {
+      // Bones turn with the sway where the solver's surface shears, so compare along the middle.
+      if (Math.abs(rest.getX(i)) > .03) continue;
+      const point = new Vector3().fromBufferAttribute(surface, i).add(curve.position);
+      worst = Math.max(worst, Math.sqrt(Math.min(...skinned.map(v => v.distanceToSquared(point)))));
+    }
+  }
+  expect(worst).toBeLessThan(.026);
 });
 
 test('waist, floats and tails stay attached through seeks and reproduce their folds', async () => {

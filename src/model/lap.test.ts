@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { getFigure } from '../data/figures';
 import { lerp2, wrapAngle } from '../motion/geometry';
-import { poseCouple } from '../motion/pose';
+import { poseStep as poseCouple } from '../motion/pose';
 import { transferBeat } from '../motion/swing';
 import { LAP, lapRoutine } from './lap';
 import { candidates, cornersBy, DEFAULT_ROOM, routineState, routineTimeline, travelDirections, wallDistance, wallName } from './routine';

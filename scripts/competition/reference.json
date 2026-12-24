@@ -1,0 +1,8 @@
+{
+  "source": "NDCA International Bronze Waltz demonstration, about 88 beats per minute. Natural Turn from 29.04 s, Reverse Turn from 37.09 s.",
+  "landing": { "label": "Foot lands after the beat (beats)", "range": [-0.29, 0.07], "slack": 0.1 },
+  "rise": { "label": "Hip rise and fall (leg lengths)", "range": [0.24, 0.34], "slack": 0.03 },
+  "tilt": { "label": "Largest torso tilt (degrees)", "range": [3, 15], "slack": 3 },
+  "closing": { "label": "Bend of the closing knee (degrees)", "range": [0, 10], "slack": 5 },
+  "clasp": { "label": "Highest joined hands above his head (cm)", "range": [20, 26], "slack": 5 }
+}

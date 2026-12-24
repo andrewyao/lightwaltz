@@ -1,53 +1,29 @@
-// Offline bridge. Run with Node 24+ from the repository root.
-import { registerHooks } from 'node:module';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+// Offline bridge. Run with Node 24+ from the repository root. Pass a routine
+// saved from the app to export it instead of the film's.
+import './load.mjs';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { Vector3, Color } from 'three';
 import assert from 'node:assert/strict';
 
-// Resolve the same extensionless TypeScript imports and PLY URLs as Vite.
-registerHooks({
-  resolve(id, ctx, next) {
-    if (id.startsWith('.') && ctx.parentURL?.includes('/src/') && !id.includes('?') && !id.endsWith('.ts')) id += '.ts';
-    return next(id, ctx);
-  },
-  load(url, ctx, next) {
-    if (!url.endsWith('.ply?url')) return next(url, ctx);
-    const data = readFileSync(fileURLToPath(url)).toString('base64');
-    return {format:'module', shortCircuit:true, source:"export default 'data:application/octet-stream;base64," + data + "'"};
-  },
-});
 globalThis.ProgressEvent ??= class extends Event {};
 const {appendFigure, routineTimeline} = await import('../../src/model/routine.ts');
-const {poseCouple, JOINTS, twoBone, LADY} = await import('../../src/motion/pose.ts');
+const {readRoutine} = await import('../../src/model/saved.ts');
+const {poseCouple, JOINTS} = await import('../../src/motion/pose.ts');
 const {headModel, handModel} = await import('../../src/render/portrait.ts');
 const {Shoe, Bodice, Overskirt, fabric} = await import('../../src/render/tailoring.ts');
 
-const out = 'renders/competition';
+const out = process.env.WALTZ_OUT ?? 'renders/competition';
 mkdirSync(out, {recursive:true});
-const ids = ['whisk','chassePP','runningSpinTurn','backSideLock','bounceFallaway','tumbleTurn','throwawayOversway'];
-const routine = ids.reduce((r,id)=>appendFigure(r,id,undefined,{width:30,depth:20,margin:1}),
+const ids = ['naturalTurn','closedChangeRF','reverseTurn','whisk','chassePP','naturalTurn13'];
+const saved = process.argv[2];
+const routine = saved ? readRoutine(readFileSync(saved,'utf8')) : ids.reduce((r,id)=>appendFigure(r,id,undefined,{width:30,depth:20,margin:1}),
   {start:{pos:{x:-5,y:1.5}, heading:-Math.PI/4},entries:[]});
 const timeline = routineTimeline(routine);
-assert.equal(timeline.beats,24);
+const LONGEST = 64*3;
+assert(timeline.beats<=LONGEST,`This routine has ${Math.ceil(timeline.beats/3)} bars. The Blender build takes up to ${LONGEST/3}.`);
+assert.equal(timeline.beats%1,0);
 const fps = 30, framesPerBeat = 20;
 const poses = Array.from({length:timeline.beats*framesPerBeat},(_,i)=>poseCouple(timeline,i/framesPerBeat));
-// Shape the final line. The free foot points back instead of following the
-// leader's shoe on the same track. Solve before sampling the cloth guides.
-for (const [i,{lady:s}] of poses.entries()){
-  const u=Math.max(0,Math.min(1,(i-450)/19)), t=u*u*(3-2*u);
-  if (!t) continue;
-  const aim=s.lAnkle.clone().lerp(new Vector3(4.006,.194,.388),t);
-  const pole=s.lKnee.clone().add(new Vector3(0,0,.25*t));
-  [s.lKnee,s.lAnkle]=twoBone(s.lHip,aim,LADY.thigh,LADY.shin,pole);
-  // Interpolate the direction on an arc. Blending toe positions directly
-  // shortens the shoe during the turn and drives the tip below the floor.
-  const yaw=-Math.PI/2 + (Math.PI/2+Math.atan2(.069,.071))*t;
-  const toeHeight=.026+.012*Math.sin(Math.PI*t);
-  const drop=s.lAnkle.y-toeHeight;
-  const reach=Math.sqrt(LADY.foot**2+(LADY.ankle-.026)**2-drop**2);
-  s.lToe.copy(s.lAnkle).add(new Vector3(reach*Math.cos(yaw),-drop,-reach*Math.sin(yaw)));
-}
 const vec = v => [v.x,-v.z,v.y];
 function joints(s) {
   const data = Object.fromEntries(JOINTS.map(k=>[k,vec(s[k])]));
@@ -63,7 +39,7 @@ const frames=poses.map(p=>{
   assert(p.man.lHand.distanceTo(p.lady.rHand)<1e-6);
   return [joints(p.man),joints(p.lady)];
 });
-const markers = ids.map((name,entryIndex)=>[name,1+framesPerBeat*timeline.events.find(e=>e.entryIndex===entryIndex).t0]);
+const markers = routine.entries.map(({figureId},entryIndex)=>[figureId,1+framesPerBeat*timeline.events.find(e=>e.entryIndex===entryIndex).t0]);
 writeFileSync(out+'/motion.json',JSON.stringify({fps,framesPerBeat,markers,frames}));
 
 // Preserve local coordinates, vertex paint and winding of mirrored hands.
@@ -112,4 +88,4 @@ const guides=poses.map(({lady,man},i)=>{
 });
 assert(!guides[0].equals(guides.at(-1)));
 writeFileSync(out+'/drape.f32',Buffer.concat(guides));
-console.log(frames.length, 'frames, markers',markers);
+console.log(frames.length, 'frames,', timeline.beats/3, 'bars,', markers.length, 'figures');

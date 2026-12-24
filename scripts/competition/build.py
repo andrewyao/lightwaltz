@@ -1,5 +1,5 @@
 """Build the self-contained film scene with Blender 5.3 in background mode."""
-import bpy, json, sys
+import bpy, json, os, sys
 import numpy as np
 from pathlib import Path
 from math import pi, sin, cos, atan2, hypot
@@ -7,39 +7,17 @@ from mathutils import Matrix, Vector, Quaternion
 sys.path.insert(0, str(Path(__file__).parent))
 from hall import build_hall
 
-OUT = Path.cwd() / 'renders/competition'
-MOVIE = OUT / 'competition-waltz.blend'
+OUT = Path.cwd() / os.environ.get('WALTZ_OUT', 'renders/competition')
+MOVIE = OUT / (OUT.name + '.blend' if 'WALTZ_OUT' in os.environ else 'competition-waltz.blend')
 data = json.loads((OUT/'motion.json').read_text())
 N = len(data['frames'])
+BEAT = data['framesPerBeat']
 poses = [[{k: Vector(v) for k,v in pair[i].items()} for pair in data['frames']] for i in range(2)]
 up = Vector((0,0,1))
 def ease(a,b,x):
     u = max(0,min(1,(x-a)/(b-a)))
     return u*u*(3-2*u)
 
-# Finish through the supporting knee. Keep the two dancers in the same frame
-# while increasing the follower's extension through her upper back.
-for i,(m,w) in enumerate(zip(*poses)):
-    t = ease(423,467,i)
-    pivot = (m['waist']+w['waist'])*.5
-    for s in (m,w):
-        rot = Quaternion(Vector((0,-1,0)), -.40*t)
-        for k in s:
-            if k.endswith(('Hip','Knee','Ankle','Toe')) or k == 'pelvis': continue
-            if k.endswith(('Normal','Fingers')):
-                s[k] = rot @ s[k]
-            else:
-                s[k] = pivot + rot @ (s[k]-pivot) - up*.062*t
-        s['pelvis'] -= up*.062*t
-        for side in 'lr':
-            hip,knee,foot = [s[side+j] for j in ('Hip','Knee','Ankle')]
-            a,b = (hip-knee).length,(foot-knee).length
-            hip -= up*.062*t
-            d = foot-hip
-            x = (a*a-b*b+d.length_squared)/(2*d.length)
-            v = d.normalized()
-            pole = knee-hip
-            s[side+'Knee'] = hip+v*x+(pole-v*pole.dot(v)).normalized()*max(0,a*a-x*x)**.5
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 sc.world = bpy.data.worlds.new('Midnight')
@@ -57,7 +35,7 @@ sc.view_settings.look='AgX - Medium High Contrast'
 sc.render.image_settings.file_format='PNG'
 sc.render.use_file_extension=True
 for name,f in data['markers']: sc.timeline_markers.new(name,frame=f)
-for i in range(24): sc.timeline_markers.new(str(1+i%3),frame=i*20+1)
+for i in range(N//BEAT): sc.timeline_markers.new(str(1+i%3),frame=i*BEAT+1)
 
 def collection(name):
     global group
@@ -138,18 +116,45 @@ shoe=material('Patent and satin',(.05,.04,.03),.22,.25,paint=True)
 for m in [silk,ruby,wine]:
     m.node_tree.nodes['Principled BSDF'].inputs['Sheen Weight'].default_value=.24
 
+# Match FOREFOOT in src/motion/pose.ts.
+FOREFOOT=.04
+# Match SPINE and torsoFrame in src/motion/torso.ts.
+SPINE=[.07,.14,.22,.30,.38]
+def torso_height(man): return .44 if man else .48
+def spine_frame(s,height,y):
+    waist=.14
+    left=(s['lHip']-s['rHip']).normalized()
+    across=(s['lClavicle']-s['rClavicle']).normalized()
+    lumbar=s['waist']-s['pelvis']
+    ribs=s['chest']-s['waist']
+    neck=(s['neck']-s['chest']).normalized()
+    base=lumbar/waist
+    length=height-waist
+    u=(y-waist)/length
+    if u<=0: centre,tangent=base*y,base
+    else:
+        centre=lumbar+ribs*(u*u*(3-2*u))+base*(length*u*(1-u)**2)+neck*(length*u*u*(u-1))
+        tangent=ribs*(6*u*(1-u)/length)+base*((1-u)*(1-3*u))+neck*(u*(3*u-2))
+    return basis(s['pelvis']+centre,left.lerp(across,ease(.04,height,y)).normalized(),tangent)
+
+# The ball of the foot, below and ahead of the ankle.
+def ball_drop(man): return .054 if man else .076
+def ball_ahead(man): return (.2 if man else .18)-FOREFOOT
+
 def transforms(s,man):
     hips=s['lHip']-s['rHip']
-    across=s['lShoulder']-s['rShoulder']
+    across=s['lClavicle']-s['rClavicle']
     upper=s['neck']-s['chest']
     face=s['headFront']-s['head']
     vertical=upper.normalized().lerp(up,.4 if man else 0)
     hx=vertical.cross(face)
     d={'Hips':basis(s['pelvis'],hips,s['waist']-s['pelvis']),
-       'Spine':basis(s['waist'],across,s['chest']-s['waist']),
+       **{'Spine%d'%(i+1):spine_frame(s,torso_height(man),y) for i,y in enumerate(SPINE)},
        'Neck':basis(s['chest'],across,upper),
        'Head':basis(s['head'],hx,face.cross(hx))}
     for side in 'lr':
+        root=s[side+'Clavicle']
+        d[side+'Clavicle']=basis(root,across.cross(upper),s[side+'Shoulder']-root)
         for a,b,c in [('Shoulder','Elbow','Wrist'),('Hip','Knee','Ankle')]:
             root,mid,end=[s[side+j] for j in (a,b,c)]
             axis=(mid-root).cross(end-mid)
@@ -157,10 +162,12 @@ def transforms(s,man):
             d[side+b]=basis(mid,axis,end-mid)
             d['IK.'+side+c]=Matrix.Translation(end)
         d[side+'Hand']=basis(s[side+'Wrist'],s[side+'Normal'],s[side+'Fingers'])
-        v=s[side+'Toe']-s[side+'Ankle']
+        v=s[side+'Ball']-s[side+'Ankle']
         x=up.cross(v).normalized()
-        y=Quaternion(x,atan2(-v.z,hypot(v.x,v.y))-atan2(.054 if man else .076,.2 if man else .18)) @ up
+        y=Quaternion(x,atan2(-v.z,hypot(v.x,v.y))-atan2(ball_drop(man),ball_ahead(man))) @ up
         d[side+'Shoe']=basis(s[side+'Ankle'],x,y)
+        v=s[side+'Toe']-s[side+'Ball']
+        d[side+'Toe']=basis(s[side+'Ball'],x,Quaternion(x,atan2(-v.z,hypot(v.x,v.y))) @ up)
     return d
 
 def rigged(o,rig,groups):
@@ -186,16 +193,24 @@ def dancer(index):
     bpy.context.view_layer.objects.active=rig
     bpy.ops.object.mode_set(mode='EDIT')
     bones=rig.data.edit_bones
-    parent={'Spine':'Hips','Neck':'Spine','Head':'Neck'}
-    lengths={'Hips':.14,'Spine':.30 if man else .34,'Neck':.15,'Head':.12}
+    # Bones along the torso and their heights above the pelvis.
+    knots=[('Hips',0),*(('Spine%d'%(i+1),y) for i,y in enumerate(SPINE)),('Neck',torso_height(man))]
+    parent={b:a for (a,_),(b,_) in zip(knots,knots[1:])}
+    parent['Head']='Neck'
+    lengths={a:y1-y0 for (a,y0),(_,y1) in zip(knots,knots[1:])}
+    lengths.update({'Neck':.15,'Head':.12})
     for side in 'lr':
+        parent[side+'Clavicle']='Spine5'
+        lengths[side+'Clavicle']=(p[side+'Shoulder']-p[side+'Clavicle']).length
         for a,b,c in [('Shoulder','Elbow','Wrist'),('Hip','Knee','Ankle')]:
-            parent[side+a]='Spine' if a=='Shoulder' else 'Hips'
+            parent[side+a]=side+'Clavicle' if a=='Shoulder' else 'Hips'
             parent[side+b]=side+a
             lengths[side+a]=(p[side+b]-p[side+a]).length
             lengths[side+b]=(p[side+c]-p[side+b]).length
         parent[side+'Hand']='IK.'+side+'Wrist'
         parent[side+'Shoe']='IK.'+side+'Ankle'
+        parent[side+'Toe']=side+'Shoe'
+        lengths[side+'Toe']=FOREFOOT
     for k,m in rest.items():
         bone=bones.new(k)
         bone.head=m.translation
@@ -225,20 +240,41 @@ def dancer(index):
         return attach(label,k,v,f,[mat])
     for k in ['Head','lHand','rHand','lShoe','rShoe']:
         g=src['head' if k=='Head' else 'shoe' if k.endswith('Shoe') else k]
-        o=attach(k,k,g['v'],g['f'],[shoe if k.endswith('Shoe') else paint])
+        if k.endswith('Shoe'):
+            # Bend at the ball. Match toeShare in tailoring.ts.
+            toe,down,ahead=k[0]+'Toe',ball_drop(man),ball_ahead(man)
+            xyz,weights=[],{k:{},toe:{}}
+            for i,(x,y,z) in enumerate(g['v']):
+                u=round(ease(ahead-.03,ahead,z),3)
+                xyz.append((rest[k]@Vector((x,y,z))).lerp(rest[toe]@Vector((x,y+down,z-ahead)),u))
+                weights[k].setdefault(1-u,[]).append(i)
+                weights[toe].setdefault(u,[]).append(i)
+            o=rigged(mesh(k,xyz,g['f'],[shoe]),rig,weights)
+        else: o=attach(k,k,g['v'],g['f'],[paint])
         attr=o.data.color_attributes.new(name='Paint',type='FLOAT_COLOR',domain='POINT')
         attr.data.foreach_set('color',np.column_stack((g['c'],np.ones(len(g['c'])))).astype('f').ravel())
 
     def torso(label,v,f,mats):
-        weights={'Hips':{},'Spine':{}}
+        weights={k:{} for k in [k for k,_ in knots]+['lClavicle','rClavicle']}
+        top=torso_height(man)
         xyz=[]
         for i,(x,y,z) in enumerate(v):
-            u=round(ease(.04,.25,y),3)
-            a=rest['Hips']@Vector((x,y,z))
-            b=rest['Spine']@Vector((x,y-.14,z))
-            xyz.append(a.lerp(b,u))
-            weights['Hips'].setdefault(1-u,[]).append(i)
-            weights['Spine'].setdefault(u,[]).append(i)
+            j=max(0,min(len(knots)-2,sum(y>=h for _,h in knots)-1))
+            (a,ya),(b,yb)=knots[j:j+2]
+            u=round(max(0,min(1,(y-ya)/(yb-ya))),3)
+            # Tuck her hem under the skirt, which starts at the belt.
+            if not man and y<.1: x,z=x*.86,z*.86
+            pt=(rest[a]@Vector((x,y-ya,z))).lerp(rest[b]@Vector((x,y-yb,z)),u)
+            # Match shoulderShare and shoulderPoint in torso.ts.
+            share=round(ease(.13,.19,abs(x))*ease(top-.14,top-.02,y),3)
+            if share:
+                sign=1 if x>0 else -1
+                k='l'*(sign>0)+'r'*(sign<0)+'Clavicle'
+                pt=pt.lerp(rest[k]@Vector((z,sign*x-.03,sign*(y-top))),share)
+                weights[k].setdefault(share,[]).append(i)
+            xyz.append(pt)
+            weights[a].setdefault((1-u)*(1-share),[]).append(i)
+            weights[b].setdefault(u*(1-share),[]).append(i)
         return rigged(mesh(label,xyz,f,mats),rig,weights)
     g=src['body']
     o=torso('Tailcoat' if man else 'Crystal bodice',g['v'],g['f'],[velvet,linen,lapel,linen] if man else [ruby,skin[1],wine])
@@ -258,7 +294,7 @@ def dancer(index):
         for j,mat in enumerate((crystal,jewel)):
             v,f=[],[]
             for a in range(64):
-                for r in ([8,9,3] if j==0 else [4,5,6,7,10]):
+                for r in ([8,9,2] if j==0 else [3,4,5,6,7,10]):
                     if j and (a+r)%3: continue
                     x,y,z=g['v'][64*r+a]
                     size=.0035 if j else .0046
@@ -382,72 +418,30 @@ def leg_plane(skirt):
     gap=limit-(skirt*away).sum(-1,keepdims=True)
     skirt+=away*np.logaddexp(0,32*gap)/32
 leg_plane(skirt)
-project(skirt,legs[4:],.097)
-
-# During crossing steps the facing vector is a poor guide to which side
-# of a shin the fabric should settle on. Key the direction of separation.
-passes = [
-    (53, 59, 89, 95, (0,-1,0)),
-    (171, 178, 195, 203, (0,1,0)),
-    (325, 329, 344, 351, (0,1,0)),
-    (361, 367, 370, 375, (-1,0,0)),
-
-]
-
-def separate_passes(surface):
-    for start, rise, fall, end, direction in passes:
-        n=np.array(direction)
-        for frame in range(start+1,end):
-            alpha=ease(start,rise,frame)*(1-ease(fall,end,frame))
-            section=surface[frame-1]
-            z=section[...,2:]
-            leader=poses[0][frame-1]
-            pressure=np.zeros_like(z)
-            for side in 'lr':
-                a,b,c=[np.array(leader[side+k]) for k in ('Hip','Knee','Ankle')]
-                leg=a+(b-a)*np.clip((a[2]-z)/max(.01,a[2]-b[2]),0,1)
-                leg+=(c-b)*np.clip((b[2]-z)/max(.01,b[2]-c[2]),0,1)
-                diff=section-leg
-                lateral=(diff @ np.array([-n[1],n[0],0]))[...,None]
-                gap=.126-(diff @ n)[...,None]-.96*lateral**2
-                pressure=np.maximum(pressure,np.logaddexp(0,36*gap)/36)
-            # Relax the pressure where her own foot reaches forward.
-            follower=poses[1][frame-1]
-            allowed=np.full_like(pressure,2)
-            for side in 'lr':
-                hip,knee,foot=[np.array(follower[side+k]) for k in ('Hip','Knee','Ankle')]
-                leg=hip+(knee-hip)*np.clip((hip[2]-z)/max(.01,hip[2]-knee[2]),0,1)
-                leg+=(foot-knee)*np.clip((knee[2]-z)/max(.01,knee[2]-foot[2]),0,1)
-                dist=leg-section
-                lateral=(dist @ np.array([-n[1],n[0],0]))[...,None]
-                allowed=np.minimum(allowed,(dist @ n)[...,None]-.105+1.2*lateral**2)
-            blend=np.clip((z-.13)/.28,0,1)
-            if start!=53:
-                limit=np.maximum(0,allowed+.10*blend)
-                unblocked=1 if start in (171,361) else 1-ease(331,335,frame)
-                pressure=pressure*unblocked+np.minimum(pressure,limit)*(1-unblocked)
-            drape=np.clip((leader['pelvis'].z-z)/.185,0,1)
-            section+=n*alpha*drape*pressure
-            if start in (171,361) or start==325 and frame<335:
-                # The hem lifts over the pointed foot during the spin.
-                lift=np.clip((.55-z)/.47,0,1)
-                section[:,:,2:]+=alpha*unblocked*.18*lift*np.clip(pressure/.27,0,1)
-            if start==53:
-                # The chassé swings out over the moving knee. Round the
-                # leading edge and give the inner folds room to unfurl.
-                section[:,:,0:1]+=alpha*drape*.095
-                section[:,:,1:2]-=.024*alpha*drape
-
-separate_passes(skirt)
-# Swing the lower folds over the knee as the free toe slides back.
-for frame in range(448,470):
-    draw=ease(447,454,frame)*(1-ease(459,467,frame))
-    section=skirt[frame-1]
-    rel=section-np.array(poses[1][frame-1]['pelvis'])
-    edge=np.clip((-rel[:,:,1]+.07)/.17,0,1)
-    amount=draw*edge*np.clip((.88-section[:,:,2])/.48,0,1)
-    section[:,:,1]-=.22*amount
-    section[:,:,0]+=.115*amount
+def enclose(skirt,joints,radius):
+    # Push the silk outward from the middle of each ring, so a leg that has
+    # swung through it ends up inside.
+    centre=skirt[:,:,:,:2].mean(2,keepdims=True)
+    out=skirt[:,:,:,:2]-centre
+    reach=np.linalg.norm(out,axis=-1)
+    out=unit(out)
+    push=np.zeros_like(reach)
+    for j,a,b in joints:
+        for u in np.linspace(0,1,9):
+            p=(array(j,a)*(1-u)+array(j,b)*u)[:,None,None,:]
+            across=p[...,:2]-centre
+            along=(across*out).sum(-1)
+            room=radius**2-(skirt[:,:,:,2]-p[...,2])**2-(across**2).sum(-1)+along**2
+            limit=along+np.sqrt(np.maximum(0,room))
+            push=np.maximum(push,np.where((room>0)&(limit>0),limit-reach,0))
+    print('Silk held clear of her legs in',int((push>.03).any((1,2)).sum()),'frames, by up to %.0f mm'%(push.max()*1000))
+    # Spread each push into a fold instead of a dent.
+    for _ in range(12):
+        near=(np.roll(push,1,2)+np.roll(push,-1,2))/2
+        push=np.maximum(push,.97*near)
+        push[:,1:-1]=np.maximum(push[:,1:-1],.94*(push[:,:-2]+push[:,2:])/2)
+    skirt[:,:,:,:2]+=out*push[...,None]
+enclose(skirt,legs[4:],.097)
 
 o=cloth('Silk • full circle',skirt,[ruby,wine],True)
 for p in list(o.data.polygons)[-128:]: p.material_index=1
@@ -496,7 +490,7 @@ cam.data.dof.use_dof=True
 cam.data.dof.aperture_fstop=.55
 cam.data.dof.aperture_blades=8
 centres=(array(0,'pelvis')+array(1,'pelvis'))*.5
-centres[:,2]=.91
+centres[:,2]=1.
 def smooth_path(data,width):
     k=np.arange(-width*3,width*3+1)
     g=np.exp(-.5*(k/width)**2)
@@ -504,12 +498,10 @@ def smooth_path(data,width):
 path=smooth_path(centres,11)
 aim=smooth_path(centres,6)
 for i in range(N):
-    a=.9-1.05*ease(0,265,i)+1.26*ease(273,474,i)
-    d=7.05+.5*sin(pi*i/N)-.31*ease(415,479,i)
+    a=.9-1.05*ease(0,N*265/480,i)+1.26*ease(N*273/480,N*474/480,i)
+    d=7.05+.5*sin(pi*i/N)
     pos=Vector(path[i])+Vector((sin(a)*d,-cos(a)*d,.38+.2*cos(i/N*pi)))
     target=Vector(aim[i])
-    target.x+=.16*(1-ease(370,455,i))
-    target.z-=.08*ease(426,470,i)
     matrix=(target-pos).to_track_quat('-Z','Y').to_matrix().to_4x4()
     matrix.translation=pos
     key(cam,matrix,i)
@@ -535,6 +527,16 @@ for x in [-5,0,5]:
     light('Key',(x+1.5,-3.5,5.3),(x,0,1),(1,.8,.63),410,3.5)
     light('Rim',(x-1,3,4.3),(x,0,1),(1,.72,.47),625,2.1)
     light('Fill',(x-3,-.8,3),(x,0,1),(.55,.7,1),113,3)
+
+# The lights cover the middle of the floor, where the film is danced. A routine from
+# the app travels along the walls, so there the lights go with the couple.
+if 'WALTZ_OUT' in os.environ:
+    follow=obj('Lights follow the couple',None)
+    for o in list(group.objects):
+        if o.type=='LIGHT': o.parent=follow
+    for i in range(0,N,5):
+        follow.location=(path[i][0],path[i][1],0)
+        follow.keyframe_insert('location',frame=i+1)
 
 collection('Grand hall')
 build_hall(material, mesh, light, sphere_geo)

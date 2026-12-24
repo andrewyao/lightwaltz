@@ -29,6 +29,26 @@ blender -b renders/competition/competition-waltz.blend --python-exit-code 1 \
 
 The arguments after `--` select the engine, resolution percentage, sample count, output subdirectory, and one or more frames, camera views or inclusive ranges such as `361-420`. For a partial Cycles re-render use `cycles 100 5 frames 361-420` and then run the encode stage.
 
+## Build a routine from the app
+
+Generate or edit a routine in the app and press **Save for Blender**. The app saves it to your downloads and shows the command that builds it, such as:
+
+```sh
+sh scripts/competition/film.sh scene ~/Downloads/waltz-20261224-110500.json
+```
+
+This writes `renders/routines/<file name>/<file name>.blend` and leaves the film alone. Every other command suffix takes the file in the same way. A routine can have up to 64 bars. The score repeats its eight bars to fit, and the lights follow the couple along the walls. The saved file holds the figures rather than the movement, so building it again after a change to the solver picks up the change and replaces the `.blend`.
+
+Don't run `web.py` on these scenes. The app's dancers take their bind pose from the film.
+
+## Compare with real dancers
+
+```sh
+node scripts/competition/compare.mjs
+```
+
+This prints how the solver's Natural and Reverse Turns compare with dancers measured in the NDCA International Bronze Waltz demonstration, and marks anything outside their range. `reference.json` holds the ranges. They come from one panning camera, so timing, rise and side-on angles are dependable and depth is not. The clip itself isn't in the repository.
+
 ## Web assets
 
 From the repository root, run the following command with Blender 5.3. If the scene is missing, first run `sh scripts/competition/film.sh scene`.
@@ -41,7 +61,7 @@ npm run build
 
 This replaces `src/render/assets/leader.glb` and `follower.glb`. The script works in memory and leaves the film scene and movie intact. It merges each fitted wardrobe into one skin, applies the sleeve and trouser subdivision, adjusts the shorts for the translucent skirt and compresses the geometry with Meshopt. The viewer attaches its animated portraits to the head bones and supplies the moving fabric. No film actions, cloth bakes, cameras or hall geometry ship in the GLBs.
 
-The opening Whisk defines the bind pose. Later changes to the choreography don't require a new export. The tests refit the rig to the exported inverse binds, compare its limb lengths with the pose solver and check the hold, toe positions and cloth when seeking. The film has extra shaping for the closing Oversway that applies only to its eight-bar routine.
+The opening Natural Turn defines the bind pose. Later changes to the choreography don't require a new export. Changes to the skeleton do: `build.py` repeats the spine heights, clavicle root and forefoot length from `src/motion`, and the bind test fails if they disagree. The tests refit the rig to the exported inverse binds, compare its limb lengths with the pose solver and check the hold, toe positions and cloth when seeking.
 
 ## Edit
 
@@ -49,12 +69,11 @@ Open the scene in the travelling camera and press Space for playback. Use render
 
 | Start frame | Figure |
 | ---: | --- |
-| 1 | Whisk |
-| 61 | Chassé from promenade |
-| 121 | Running spin turn |
-| 241 | Back side lock |
-| 301 | Bounce fallaway |
-| 361 | Tumble turn |
-| 421 | Throwaway oversway |
+| 1 | Natural turn |
+| 121 | Closed change (RF) |
+| 181 | Reverse turn |
+| 301 | Whisk |
+| 361 | Chassé from promenade |
+| 421 | Natural turn, steps 1 to 3 |
 
-The export uses metres and maps Three.js coordinates to Blender as `(x, -z, y)`. One beat equals 20 frames. The oversway, crossing steps, fabric clearances, camera path and musical phrasing are tailored to this routine. Revisit those controls when changing the figure list. The body meshes, distant spectators and fabric contacts are approximations, especially in close-up or from the review cameras.
+The export uses metres and maps Three.js coordinates to Blender as `(x, -z, y)`. One beat equals 20 frames. The camera path and score stretch to the length of a routine. The fabric clearances were tuned on this one, so look for clipping in others. The body meshes, distant spectators and fabric contacts are approximations, especially in close-up or from the review cameras.

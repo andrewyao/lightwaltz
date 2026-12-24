@@ -142,8 +142,8 @@ export function drawFootprints(group: THREE.Group, timeline: Timeline, fromEvent
       const print = landedPrint(timeline, fromEvent + i, who);
       if (!print) continue;
       const m = new THREE.Mesh(printGeo, mat);
-      // The print is centred under the arch, behind the ball of the foot.
-      m.position.copy(toWorld(sub(print.ball, scale(dir(print.heading), 0.07)), 0.006 + i * 0.0001));
+      // The print is centred under the arch, behind the toe joint.
+      m.position.copy(toWorld(sub(print.toe, scale(dir(print.heading), 0.07)), 0.006 + i * 0.0001));
       m.rotation.y = print.heading;
       group.add(m);
     }

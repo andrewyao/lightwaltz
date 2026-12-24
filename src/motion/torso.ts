@@ -1,7 +1,9 @@
-import { MathUtils, Vector3 } from 'three';
+import { MathUtils, Matrix4, Vector3 } from 'three';
 import type { Skeleton } from './pose';
 
 export const WAIST_HEIGHT = .14;
+/** Heights of the rig's spine bones above the pelvis, matched by `build.py`. The second is the waist. */
+export const SPINE = [.07, WAIST_HEIGHT, .22, .30, .38] as const;
 export type Ring = [height: number, width: number, depth: number, forward?: number];
 
 export const bodice: Ring[] = [
@@ -31,13 +33,44 @@ export function section(rings: Ring[], row: number, a: number, dress: boolean) {
   return { width, depth, height, offset };
 }
 
-export type Torso = Pick<Skeleton, 'pelvis' | 'waist' | 'chest' | 'neck' | 'lHip' | 'rHip' | 'lShoulder' | 'rShoulder'>;
+export type Torso = Pick<Skeleton, 'pelvis' | 'waist' | 'chest' | 'neck' | 'lHip' | 'rHip' | 'lClavicle' | 'rClavicle'>;
+
+/** Inner end of each clavicle, sideways from the chest joint. */
+export const CLAVICLE_ROOT = .03;
+
+/** A bone frame: +Y along the bone, +Z normal to the plane of `across` and Y. */
+export function basis(out: Matrix4, origin: Vector3, across: Vector3, along: Vector3) {
+  const y = along.clone().normalize();
+  const z = across.clone().cross(y).normalize();
+  return out.makeBasis(y.clone().cross(z), y, z).setPosition(origin);
+}
+
+/** The clavicle's bone frame, whose X axis faces forward. */
+export function clavicleFrame(out: Matrix4, s: Torso & Pick<Skeleton, 'lShoulder' | 'rShoulder'>, side: 'l' | 'r') {
+  const root = s[`${side}Clavicle`];
+  const front = s.lClavicle.clone().sub(s.rClavicle).cross(s.neck.clone().sub(s.chest));
+  return basis(out, root, front, s[`${side}Shoulder`].clone().sub(root));
+}
+
+/**
+ * Share of a torso vertex that follows the clavicle. It is confined to the
+ * cap of the shoulder, so the back his palm rests on stays with the ribs.
+ */
+export function shoulderShare(x: number, y: number, height: number) {
+  return MathUtils.smoothstep(Math.abs(x), .13, .19) * MathUtils.smoothstep(y, height - .14, height - .02);
+}
+
+/** A torso vertex in its clavicle's frame, with the clavicle level and square. */
+export function shoulderPoint(out: Vector3, x: number, y: number, z: number, height: number) {
+  const side = Math.sign(x);
+  return out.set(z, side * x - CLAVICLE_ROOT, side * (y - height));
+}
 
 // Evaluate the same curved spine for contact points and garment vertices.
 // Reuse the basis for every vertex at a given height.
 export function torsoFrame(s: Torso, height: number) {
   const left = s.lHip.clone().sub(s.rHip).normalize();
-  const across = s.lShoulder.clone().sub(s.rShoulder).normalize();
+  const across = s.lClavicle.clone().sub(s.rClavicle).normalize();
   const lumbar = s.waist.clone().sub(s.pelvis);
   const ribs = s.chest.clone().sub(s.waist);
   const neck = s.neck.clone().sub(s.chest).normalize();
@@ -67,5 +100,9 @@ export function torsoFrame(s: Torso, height: number) {
   function point(out: Vector3, across: number, forward: number) {
     return out.copy(centre).addScaledVector(x, across).addScaledVector(z, forward);
   }
-  return { at, point };
+  /** The frame at the current height, for a bone. */
+  function joint() {
+    return { origin: centre.clone().add(s.pelvis), across: x, along: tangent };
+  }
+  return { at, point, joint };
 }

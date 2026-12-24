@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getFigure } from './data/figures';
 import { lapRoutine } from './model/lap';
 import { appendFigure, candidates, type Candidate, cornersBy, DEFAULT_ROOM, defaultStart, generateRoutine, levelsUpTo, routineState, routineTimeline, wallName, type Routine } from './model/routine';
+import { saveRoutine } from './model/saved';
 import { alignmentName, type FigureId, type Level } from './model/types';
 import type { Timeline } from './motion/choreography';
 import { coupleFrame, poseCouple, type CouplePose } from './motion/pose';
@@ -89,6 +90,9 @@ function renderRoutineList(): void {
     list.appendChild(li);
   });
   const total = state.timeline?.beats ?? 0;
+  // The Blender build takes up to 64 bars.
+  $<HTMLButtonElement>('saveRoutine').disabled = !total || total > 192;
+  $('blenderHelp').hidden = true;
   $('routineMeta').textContent = `${state.routine.entries.length} figures · ${Math.ceil(total / 3)} bars`;
 }
 
@@ -135,6 +139,18 @@ $('maxLevel').addEventListener('change', renderNextOptions);
 $('addFigure').addEventListener('click', () => add($<HTMLSelectElement>('nextFigure').value as FigureId));
 $('undo').addEventListener('click', () => setRoutine({ ...state.routine, entries: state.routine.entries.slice(0, -1) }, true));
 $('clear').addEventListener('click', () => setRoutine({ start: defaultStart(room), entries: [] }));
+$('saveRoutine').addEventListener('click', () => {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(two).join('');
+  const link = document.createElement('a');
+  link.download = `waltz-${day}-${[now.getHours(), now.getMinutes(), now.getSeconds()].map(two).join('')}.json`;
+  link.href = URL.createObjectURL(new Blob([saveRoutine(state.routine)], { type: 'application/json' }));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  $('blenderCommand').textContent = `sh scripts/competition/film.sh scene ~/Downloads/${link.download}`;
+  $('blenderHelp').hidden = false;
+});
 
 // ------------------------------------------------------------------ view
 

@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { generateRoutine, routineTimeline } from '../model/routine';
 import { LEVELS } from '../model/types';
 import { dir } from '../motion/geometry';
-import { leaderLandings, poseCouple, toWorld } from '../motion/pose';
+import { leaderLandings, musicBeat, poseCouple, toWorld } from '../motion/pose';
 import { aim, behindView } from './camera';
 import { leaderView } from './eyes';
 
@@ -11,9 +11,9 @@ const timeline = routineTimeline(generateRoutine({ seed: 1, bars: 48, levels: LE
 const landings = leaderLandings(timeline);
 
 it('marks where the leader’s shoe really lands', () => {
-  const misses = landings.map(({ beat, foot, ball }) => {
+  const misses = landings.map(({ beat, foot, toe: mark }) => {
     const toe = poseCouple(timeline, beat)!.man[foot === 'L' ? 'lToe' : 'rToe'];
-    return Math.hypot(toe.x - ball.x, -toe.z - ball.y);
+    return Math.hypot(toe.x - mark.x, -toe.z - mark.y);
   }).sort((a, b) => a - b);
   expect(misses[Math.floor(misses.length * .9)]!).toBeLessThan(.04);
   expect(misses.at(-1)!).toBeLessThan(.1);
@@ -21,12 +21,14 @@ it('marks where the leader’s shoe really lands', () => {
 
 it.each([['wide', 16 / 9], ['phone', .5]])('keeps the next print in a %s view at every step', (_, aspect) => {
   const camera = new PerspectiveCamera(50, aspect, .05, 200);
-  for (const { t0 } of timeline.events) {
+  // Look as each step sets off, once the gaze has left the print before.
+  for (const { t0: start } of timeline.events) {
+    const t0 = musicBeat(start);
     const next = landings.find(l => l.beat > t0);
     if (!next) continue;
     aim(camera, leaderView(timeline, poseCouple(timeline, t0)!, t0, aspect));
     camera.updateMatrixWorld();
-    const seen = toWorld(next.ball).project(camera);
+    const seen = toWorld(next.toe).project(camera);
     expect(Math.abs(seen.x), `across at ${t0}`).toBeLessThan(.95);
     expect(Math.abs(seen.y), `up at ${t0}`).toBeLessThan(.95);
     expect(seen.z).toBeLessThan(1);

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { LADY, MAN, TOE_HEIGHT, type Skeleton } from '../motion/pose';
+import { FOREFOOT, LADY, MAN, TOE_HEIGHT, type Skeleton } from '../motion/pose';
+import { basis, clavicleFrame, SPINE, torsoFrame } from '../motion/torso';
 import leaderUrl from './assets/leader.glb?url';
 import followerUrl from './assets/follower.glb?url';
 
@@ -15,9 +16,6 @@ export class CompetitionRig {
   readonly head: THREE.Bone;
   readonly hips: THREE.Bone;
   private readonly bones = new Map<string, THREE.Bone>();
-  private readonly x = new THREE.Vector3();
-  private readonly y = new THREE.Vector3();
-  private readonly z = new THREE.Vector3();
 
   constructor(readonly model: THREE.Group, private readonly man: boolean) {
     let skins = 0;
@@ -33,9 +31,9 @@ export class CompetitionRig {
       }
     });
     // GLTFLoader sanitizes the dots in Blender's IK.lWrist etc.
-    const names = ['Hips', 'Spine', 'Neck', 'Head'];
+    const names = ['Hips', ...SPINE.map((_, i) => `Spine${i + 1}`), 'Neck', 'Head'];
     for (const side of sides) {
-      names.push(...['Shoulder', 'Elbow', 'Hand', 'Hip', 'Knee', 'Shoe'].map(k => side + k),
+      names.push(...['Clavicle', 'Shoulder', 'Elbow', 'Hand', 'Hip', 'Knee', 'Shoe', 'Toe'].map(k => side + k),
         'IK' + side + 'Wrist', 'IK' + side + 'Ankle');
     }
     if (!skins || names.some(k => !this.bones.has(k))) throw new Error('Incomplete competition rig');
@@ -48,14 +46,16 @@ export class CompetitionRig {
     const bone = this.bones.get(key)!;
     const world = bone.matrixWorld;
     if (across && along) {
-      this.y.copy(along).normalize();
-      this.z.crossVectors(across, this.y).normalize();
-      this.x.crossVectors(this.y, this.z);
-      world.makeBasis(this.x, this.y, this.z).setPosition(origin);
+      basis(world, origin, across, along);
     } else {
       // Blender translation-only IK targets retain Blender world axes.
       world.makeRotationX(-Math.PI / 2).setPosition(origin);
     }
+    this.attach(bone);
+  }
+
+  private attach(bone: THREE.Bone) {
+    const world = bone.matrixWorld;
     if (bone.parent instanceof THREE.Bone) {
       bone.matrix.copy(bone.parent.matrixWorld).invert().multiply(world);
     } else bone.matrix.copy(world);
@@ -64,17 +64,25 @@ export class CompetitionRig {
 
   fit(s: Skeleton) {
     const hips = s.lHip.clone().sub(s.rHip);
-    const across = s.lShoulder.clone().sub(s.rShoulder);
+    const across = s.lClavicle.clone().sub(s.rClavicle);
     const upper = s.neck.clone().sub(s.chest);
     const face = s.headFront.clone().sub(s.head);
     this.place('Hips', s.pelvis, hips, s.waist.clone().sub(s.pelvis));
-    this.place('Spine', s.waist, across, s.chest.clone().sub(s.waist));
+    const { ankle, foot, torso } = this.man ? MAN : LADY;
+    const spine = torsoFrame(s, torso);
+    for (const [i, height] of SPINE.entries()) {
+      spine.at(height);
+      const { origin, across, along } = spine.joint();
+      this.place(`Spine${i + 1}`, origin, across, along);
+    }
     this.place('Neck', s.chest, across, upper);
     const left = upper.normalize().lerp(up, this.man ? .4 : 0).cross(face);
     this.place('Head', s.head, left, face.cross(left));
 
-    const { ankle, foot } = this.man ? MAN : LADY;
     for (const side of sides) {
+      const clavicle = this.bones.get(side + 'Clavicle')!;
+      clavicleFrame(clavicle.matrixWorld, s, side);
+      this.attach(clavicle);
       for (const [a, b, c] of [['Shoulder', 'Elbow', 'Wrist'], ['Hip', 'Knee', 'Ankle']] as const) {
         const root = s[`${side}${a}`], mid = s[`${side}${b}`], end = s[`${side}${c}`];
         const first = mid.clone().sub(root), last = end.clone().sub(mid);
@@ -86,10 +94,13 @@ export class CompetitionRig {
       const palm = s[`${side}Palm`];
       this.place(side + 'Hand', s[`${side}Wrist`], palm.normal, palm.fingers);
       const pivot = s[`${side}Ankle`];
-      const v = s[`${side}Toe`].clone().sub(pivot);
+      const v = s[`${side}Ball`].clone().sub(pivot);
       const axis = up.clone().cross(v).normalize();
-      const pitch = Math.atan2(-v.y, Math.hypot(v.x, v.z)) - Math.atan2(ankle - TOE_HEIGHT, foot);
+      const pitch = Math.atan2(-v.y, Math.hypot(v.x, v.z)) - Math.atan2(ankle - TOE_HEIGHT, foot - FOREFOOT);
       this.place(side + 'Shoe', pivot, axis, up.clone().applyAxisAngle(axis, pitch));
+      const ball = s[`${side}Ball`];
+      const front = s[`${side}Toe`].clone().sub(ball);
+      this.place(side + 'Toe', ball, axis, up.clone().applyAxisAngle(axis, Math.atan2(-front.y, Math.hypot(front.x, front.z))));
     }
   }
 }

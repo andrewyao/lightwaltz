@@ -1,20 +1,25 @@
-"""Check the delivered scene after a fresh load, including the baked geometry."""
+"""Check the delivered scene after a fresh load, including the baked geometry.
+
+Pass a share such as 2/4 after -- to check every fourth frame from the second.
+"""
 from pathlib import Path
-import json
+import json, sys
 
 import bpy
 import numpy as np
 from mathutils import Vector
 
 s = bpy.context.scene
-assert (s.frame_start, s.frame_end, s.render.fps) == (1, 480, 30)
+motion = json.loads((Path(bpy.path.abspath('//')) / 'motion.json').read_text())
+N = len(motion['frames'])
+share, shares = map(int, sys.argv[-1].split('/')) if '--' in sys.argv else (1, 1)
+assert (s.frame_start, s.frame_end, s.render.fps) == (1, N, 30)
 assert (s.render.resolution_x, s.render.resolution_y) == (1920, 1080)
 assert s.sequence_editor.strips[0].sound.packed_file
-assert s.sequence_editor.strips[0].duration == 480
+assert s.sequence_editor.strips[0].duration == N
 assert len(bpy.data.shape_keys) == 6
-assert all(len(k.key_blocks) == 241 for k in bpy.data.shape_keys)
+assert all(len(k.key_blocks) == N//2+1 for k in bpy.data.shape_keys)
 assert len(bpy.data.cameras) == 4
-motion = json.loads((Path(bpy.path.abspath('//')) / 'motion.json').read_text())
 rigs = [bpy.data.objects[name] for name in ('Leader', 'Follower')]
 subjects = [o for c in s.collection.children if c.name.startswith(('Leader','Follower','Atelier'))
             for o in c.objects if o.type == 'MESH']
@@ -24,7 +29,7 @@ max_error = 0
 min_border = 1
 floor = 1
 highest_stance = 0
-for frame in range(1,481):
+for frame in range(share,N+1,shares):
     s.frame_set(frame)
     dg = bpy.context.evaluated_depsgraph_get()
     for rig, sample in zip(rigs, motion['frames'][frame-1]):
@@ -33,9 +38,8 @@ for frame in range(1,481):
             for joint, target in [('Knee','Ankle'),('Elbow','Wrist')]:
                 error = (bones[side+joint].tail - bones['IK.'+side+target].head).length
                 max_error = max(max_error,error)
-                if frame <= 421:
-                    diff = bones[side+joint].tail - Vector(sample[side+target])
-                    assert diff.length < .002, (frame,rig.name,joint,diff)
+                diff = bones[side+joint].tail - Vector(sample[side+target])
+                assert diff.length < .002, (frame,rig.name,joint,diff)
     # Objects in these collections are skinned or baked in world space.
     camera = s.camera.evaluated_get(dg)
     matrix = camera.calc_matrix_camera(dg,x=1920,y=1080) @ camera.matrix_world.inverted()
